@@ -1,0 +1,111 @@
+# House rules. "avoid" and "prefer" are our choices. The sources define or
+# describe the pattern. They do not say that the pattern is wrong.
+#
+# "options" are the strict settings. "candidate_options" are added to them to find
+# more, less certain, candidates for a reviewer. "question" is what the reviewer answers.
+rules:
+  - id: noun-stacking
+    name: Noun stacking
+    term: Nouns as nominal premodifiers
+    definition: A noun is modified by two or more nouns placed directly before it.
+    avoid: "Token expiry re-authentication failures are logged."
+    prefer: "When a token expires, the user has to sign in again. If that fails, we log it."
+    enabled: true
+    options:
+      min_nouns: 3
+      ignore_proper_names: true
+      names_as_one: true
+    candidate_options:
+      names_as_one: false
+      by_tag: true
+    question: >-
+      Do two or more nouns directly modify a third? Count a product name as one noun: "Power BI client" has two nouns, and "Power BI REST API" has three. Reject established terms that readers know as one unit.
+    sources:
+      - cite: "Biber, D. & Gray, B. (2011). Grammatical change in the noun phrase: the influence of written language use. English Language and Linguistics 15(2), 223-250."
+        url: https://doi.org/10.1017/S1360674311000025
+      - cite: "Biber, D. & Gray, B. (2016). Grammatical Complexity in Academic English: Linguistic Change in Writing. Cambridge University Press. Chapters 5 and 6."
+        url: https://doi.org/10.1017/CBO9780511920776
+    house_choice: >-
+      The threshold of three nouns is ours. So is counting a product name as one noun.
+
+  - id: nominalization
+    name: Nominalization
+    term: Nominalization (ideational grammatical metaphor)
+    definition: An action is expressed as a noun, where the related verb would work.
+    avoid: "The job performs a validation of the config."
+    prefer: "The job validates the config."
+    enabled: true
+    options: {}
+    candidate_options:
+      by_suffix: true
+    question: >-
+      Does the noun name an action, and would its verb work in this sentence? Reject nouns that name a thing or a result, such as "version" or "section".
+    sources:
+      - cite: "Halliday, M.A.K. (1966). Grammar, society and the noun. Reprinted 2003 in On Language and Linguistics. Continuum. p. 58."
+      - cite: "Yang, B. (2020). Full realization principle for the identification of ideational grammatical metaphor: nominalization as example. (Quotes and discusses Halliday's definition.)"
+        url: https://doi.org/10.1080/21698252.2020.1777682
+    house_choice: >-
+      The parser reports a listed noun only when it is the object of a light verb
+      such as "perform", or is followed by "of". Other cases are left to the reviewer.
+
+  - id: reduced-clause
+    name: Reduced clause
+    term: Participial (non-finite) clause
+    definition: A participial clause with no subject and no finite verb of its own.
+    avoid: "Validated on load, the config falls back to defaults."
+    prefer: "The config is validated when it loads. If a key is missing, the default is used."
+    enabled: true
+    options:
+      require_comma: true
+    candidate_options:
+      any_break: true
+    question: >-
+      Is this a participial clause without its own subject and finite verb, set off by punctuation?
+    sources:
+      - cite: "Sleeman, P. (2017). Participial Relative Clauses. Oxford Research Encyclopedia of Linguistics. Oxford University Press."
+        url: https://doi.org/10.1093/acrefore/9780199384655.013.185
+      - cite: "Quirk, R., Greenbaum, S., Leech, G. & Svartvik, J. (1985). A Comprehensive Grammar of the English Language. Longman. pp. 1263-1265."
+    house_choice: >-
+      Only clauses set off by a comma are reported. "The file stored in Azure"
+      is ordinary English and is ignored.
+
+  - id: center-embedding
+    name: Center-embedding
+    term: Center-embedded clause
+    definition: A clause has words of its main clause on both sides. Here it separates the subject from its verb.
+    avoid: "The config, if it is missing a key, falls back to defaults."
+    prefer: "If the config is missing a key, it falls back to defaults."
+    enabled: true
+    options:
+      min_words: 4
+    candidate_options:
+      min_words: 2
+    question: >-
+      Is this a clause that stands between the subject and the verb of its main clause?
+    sources:
+      - cite: "Karlsson, F. (2010). Working Memory Constraints on Multiple Center-Embedding. Proceedings of the Annual Meeting of the Cognitive Science Society 32."
+        url: https://escholarship.org/uc/item/4j00v1j2
+      - cite: "Gibson, E. (1998). Linguistic complexity: locality of syntactic dependencies. Cognition 68(1), 1-76."
+        url: https://doi.org/10.1016/S0010-0277(98)00034-1
+    house_choice: >-
+      The literature is mostly about multiple embedding. Reporting a single
+      embedded clause of four or more words is our choice.
+
+  - id: result-connective
+    name: Result connective
+    term: Contingency.Cause.Result
+    definition: Two clauses are joined by ", so", and the second gives the result of the first.
+    avoid: "A model often doesn't, so every point gets the same weight."
+    prefer: "A model often doesn't do that. Every point therefore gets the same weight."
+    enabled: true
+    options: {}
+    candidate_options:
+      any_break: true
+    question: >-
+      Does "so" join two clauses here, with the second giving the result of the first? Reject purpose and degree.
+    sources:
+      - cite: "Webber, B., Prasad, R., Lee, A. & Joshi, A. (2019). The Penn Discourse Treebank 3.0 Annotation Manual. Sections 4.2.2 and 5.6.2."
+        url: https://catalog.ldc.upenn.edu/docs/LDC2019T05/PDTB3-Annotation-Manual.pdf
+    house_choice: >-
+      "so that" is ignored, because it often marks purpose. The preference for
+      two sentences with "therefore" is ours.

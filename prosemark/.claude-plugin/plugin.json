@@ -1,0 +1,5 @@
+{
+  "name": "prosemark",
+  "version": "0.2.0",
+  "description": "Annotates selected linguistic patterns in a text and never edits the text"
+}

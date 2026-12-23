@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "prosemark"
+version = "0.2.0"
+description = "Annotates selected linguistic patterns in Markdown and plain text"
+requires-python = ">=3.10"
+dependencies = ["spacy>=3.7", "markdown-it-py>=3", "PyYAML>=6"]
+
+[project.optional-dependencies]
+api = ["fastapi>=0.115", "uvicorn>=0.30", "azure-ai-projects>=2.0", "azure-identity>=1.17", "PyJWT[crypto]>=2.8"]
+dev = ["pytest", "httpx"]
+
+[project.scripts]
+prosemark = "prosemark.cli:main"
+
+[tool.setuptools]
+packages = ["prosemark"]
+
+[tool.setuptools.package-data]
+prosemark = ["rules.yaml", "instructions.md"]
