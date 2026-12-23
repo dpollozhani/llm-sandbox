@@ -1,4 +1,4 @@
-# Render Blueprint for data-analyst-assistant. Connect this repo on
+# Render Blueprint for data-analyst-assistant and prosemark. Connect this repo on
 # https://dashboard.render.com/blueprints (or use the "Deploy to Render"
 # button in data-analyst-assistant/README.md) and Render auto-detects this
 # file at the repo root.
@@ -58,4 +58,31 @@ services:
       - key: ENTRA_CLIENT_ID
         sync: false
       - key: ENTRA_REDIRECT_URI
+        sync: false
+
+  # HTTP API of prosemark, see prosemark/README.md. Jobs are kept in memory:
+  # do not run more than one instance.
+  - type: web
+    name: prosemark
+    env: docker
+    plan: free
+    rootDir: prosemark
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      # The key that callers send in the X-API-Key header.
+      - key: PROSEMARK_SERVICE_KEY
+        generateValue: true
+      # Leave both FOUNDRY_ variables empty to run the parser only.
+      - key: FOUNDRY_PROJECT_ENDPOINT
+        sync: false
+      - key: FOUNDRY_MODEL_NAME
+        sync: false
+      # Service principal that may call the Foundry project.
+      - key: AZURE_TENANT_ID
+        sync: false
+      - key: AZURE_CLIENT_ID
+        sync: false
+      - key: AZURE_CLIENT_SECRET
         sync: false
