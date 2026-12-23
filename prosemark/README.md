@@ -64,7 +64,7 @@ The API sends reviews to a model that is deployed in a Microsoft Foundry project
 
 ```sh
 pip install ".[api]"
-export PROSEMARK_SERVICE_KEY=...        # callers send this in the X-API-Key header
+export PROSEMARK_SERVICE_KEY=...        # or use Entra ID, see below
 export FOUNDRY_PROJECT_ENDPOINT=https://NAME.services.ai.azure.com/api/projects/PROJECT
 export FOUNDRY_MODEL_NAME=deployment-name
 uvicorn prosemark.api:app --workers 1 --no-access-log
@@ -74,7 +74,7 @@ uvicorn prosemark.api:app --workers 1 --no-access-log
 |---|---|
 | `POST /jobs` with `{"text": "...", "format": "markdown", "review": true}` | 202 and a job `id` |
 | `GET /jobs/{id}` | `status` is `queued`, `running`, `done` or `failed`, with a `result` or an `error` |
-| `GET /health` | 200, without a key |
+| `GET /health` | 200, without sign-in |
 
 `format` is `markdown` (default) or `plain`. With `"review": false` only the parser runs, and the text
 is not sent to a model. This also works without the two Foundry variables. `/docs` has a page for
@@ -84,8 +84,21 @@ left something unreviewed, and `ignored` lists the entries that were refused.
 **Model.** The model must support chat completions in Foundry. Claude models use another API there
 and do not work yet.
 
-**Sign-in to Foundry.** The Foundry SDK uses Entra ID, not an API key. The identity needs the role
-Foundry User (formerly Azure AI User) on the Foundry resource.
+**Callers.** Choose one of these. The service does not start with neither or both.
+- *Shared key, for testing:* set `PROSEMARK_SERVICE_KEY`. Callers send it in the `X-API-Key` header.
+- *Entra ID:* set `ENTRA_TENANT_ID` and `ENTRA_CLIENT_ID`, the client id of the app registration of this
+  API. Callers send an access token as `Authorization: Bearer ...`. They need the app role
+  `Prosemark.User`, and can only read their own jobs.
+
+The app registration for Entra ID needs:
+1. `requestedAccessTokenVersion` set to 2 in the manifest. Version 1 tokens are refused.
+2. An app role with the value `Prosemark.User`, for users and, if other systems call the API, applications.
+3. An exposed scope, such as `access_as_user`, so that clients can request a token for a user.
+4. "Assignment required" turned on in its enterprise application, and the role assigned to users or groups.
+
+**Sign-in to Foundry.** This is separate from the callers, who do not need access to Foundry.
+The Foundry SDK uses Entra ID, not an API key. The identity needs the role Foundry User (formerly
+Azure AI User) on the Foundry resource.
 - On Azure Container Apps, use a managed identity.
 - Elsewhere, such as Render, use a service principal: set `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and
   `AZURE_CLIENT_SECRET`.

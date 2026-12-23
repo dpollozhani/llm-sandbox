@@ -1,7 +1,6 @@
 """HTTP API. Jobs are kept in the memory of one process, so run exactly one."""
 from __future__ import annotations
 
-import hmac
 import logging
 import os
 import threading
@@ -13,11 +12,12 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Literal
 
 from fastapi import FastAPI, HTTPException, Request, Security
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
-from fastapi.security import APIKeyHeader
+from fastapi.security import APIKeyHeader, HTTPBearer
 from pydantic import BaseModel
 
-from . import parse
+from . import auth, parse
 from .core import check, load_rules, merge, unreviewed
 from .review import ReviewError, review
 from .text import segments
@@ -27,7 +27,6 @@ MAX_PARAGRAPH = 50_000  # spaCy's memory use grows with the length of a paragrap
 MAX_JOBS = 100
 KEEP_SECONDS = 3600
 WORKERS = 4
-KEY_HEADER = "X-API-Key"
 OPEN_PATHS = {"/health", "/docs", "/openapi.json"}
 
 log = logging.getLogger("prosemark.api")
@@ -48,6 +47,7 @@ class JobView(BaseModel):
 
 @dataclass
 class Job:
+    owner: str
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     status: str = "queued"
     error: str | None = None
@@ -66,17 +66,18 @@ class Service:
         limit = time.monotonic() - KEEP_SECONDS
         self.jobs = {i: j for i, j in self.jobs.items() if j.finished is None or j.finished > limit}
 
-    def get(self, job_id: str) -> Job | None:
+    def get(self, job_id: str, owner: str) -> Job | None:
         with self.jobs_lock:
             self.forget_old()
-            return self.jobs.get(job_id)
+            job = self.jobs.get(job_id)
+        return job if job and job.owner == owner else None
 
-    def submit(self, request: JobRequest) -> Job | None:
+    def submit(self, request: JobRequest, owner: str) -> Job | None:
         with self.jobs_lock:
             self.forget_old()
             if len(self.jobs) >= MAX_JOBS:
                 return None
-            job = Job()
+            job = Job(owner)
             self.jobs[job.id] = job
         self.pool.submit(self.run, job, request)
         return job
@@ -124,16 +125,13 @@ def model_from_environment() -> Callable[[str], str] | None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    key = os.environ.get("PROSEMARK_SERVICE_KEY")
-    if not key:
-        raise RuntimeError("Set PROSEMARK_SERVICE_KEY to the key that callers must send.")
+    app.state.authenticate = auth.from_environment()
     if not log.handlers:
         handler = logging.StreamHandler()
         handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
         log.addHandler(handler)
         log.setLevel(logging.INFO)
         log.propagate = False
-    app.state.key = key.encode()
     app.state.service = Service(parse.load(), model_from_environment())
     # The SDKs log their own warnings. A failed call is reported in the job instead.
     for name in ("azure", "openai"):
@@ -144,18 +142,23 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="prosemark", lifespan=lifespan, redoc_url=None,
-    # This only adds the "Authorize" button to /docs. `require_key` does the check.
-    dependencies=[Security(APIKeyHeader(name=KEY_HEADER, auto_error=False))],
+    # These only add the "Authorize" button to /docs. `require_caller` does the check.
+    dependencies=[
+        Security(APIKeyHeader(name=auth.KEY_HEADER, auto_error=False)),
+        Security(HTTPBearer(auto_error=False)),
+    ],
 )
 
 
 @app.middleware("http")
-async def require_key(request: Request, call_next):
-    """Check the key before the body is read."""
+async def require_caller(request: Request, call_next):
+    """Check the caller before the body is read."""
     if request.url.path not in OPEN_PATHS:
-        given = request.headers.get(KEY_HEADER, "").encode()
-        if not hmac.compare_digest(given, request.app.state.key):
-            return JSONResponse({"detail": f"Missing or wrong {KEY_HEADER}."}, 401)
+        try:
+            # In a thread, because it can have to fetch the signing keys.
+            request.state.owner = await run_in_threadpool(request.app.state.authenticate, request.headers)
+        except auth.AuthError as e:
+            return JSONResponse({"detail": e.detail}, e.status)
     return await call_next(request)
 
 
@@ -171,7 +174,7 @@ def create_job(body: JobRequest, request: Request) -> JobView:
         raise HTTPException(413, f"The text is longer than {MAX_CHARS} characters.")
     if body.review and not service.ask:
         raise HTTPException(503, 'No model is configured. Send "review": false to use only the parser.')
-    job = service.submit(body)
+    job = service.submit(body, request.state.owner)
     if not job:
         raise HTTPException(429, "Too many jobs. Try again later.")
     return JobView(id=job.id, status="queued")
@@ -179,7 +182,7 @@ def create_job(body: JobRequest, request: Request) -> JobView:
 
 @app.get("/jobs/{job_id}", response_model_exclude_none=True)
 def read_job(job_id: str, request: Request) -> JobView:
-    job = request.app.state.service.get(job_id)
+    job = request.app.state.service.get(job_id, request.state.owner)
     if not job:
         raise HTTPException(404, "Unknown job. Jobs are deleted after an hour and when the service restarts.")
     return JobView(id=job.id, status=job.status, error=job.error, result=job.result)

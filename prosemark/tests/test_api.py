@@ -4,7 +4,9 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
 
 pytest.importorskip("fastapi")
 pytest.importorskip("azure.ai.projects")
@@ -24,8 +26,14 @@ KEY = {"X-API-Key": "k"}
 def start(monkeypatch):
     opened = []
 
-    def _start(ask=None):
-        monkeypatch.setenv("PROSEMARK_SERVICE_KEY", "k")
+    def _start(ask=None, entra=False):
+        for name in ("PROSEMARK_SERVICE_KEY", "ENTRA_TENANT_ID", "ENTRA_CLIENT_ID"):
+            monkeypatch.delenv(name, raising=False)
+        if entra:
+            monkeypatch.setenv("ENTRA_TENANT_ID", "tenant")
+            monkeypatch.setenv("ENTRA_CLIENT_ID", "client")
+        else:
+            monkeypatch.setenv("PROSEMARK_SERVICE_KEY", "k")
         monkeypatch.setattr(parse, "load", lambda: FakeNlp())
         monkeypatch.setattr(api, "model_from_environment", lambda: ask)
         c = TestClient(api.app)
@@ -160,3 +168,71 @@ def test_foundry_errors_do_not_quote_the_response(fake_foundry):
     reply.update(status=400, body={"error": {"code": "content_filter", "message": "secret text"}})
     with pytest.raises(ReviewError, match=r"^Foundry returned 400 \(content_filter\)\.$"):
         ask("text")
+
+
+SIGNING_KEY, OTHER_KEY = (rsa.generate_private_key(public_exponent=65537, key_size=2048) for _ in range(2))
+
+
+def token(key=SIGNING_KEY, kid="1", algorithm="RS256", **changes):
+    claims = {
+        "aud": "client", "iss": "https://login.microsoftonline.com/tenant/v2.0", "oid": "anna",
+        "exp": int(time.time()) + 600, "roles": ["Prosemark.User"], **changes,
+    }
+    claims = {k: v for k, v in claims.items() if v is not None}
+    return {"Authorization": "Bearer " + jwt.encode(claims, key, algorithm=algorithm, headers={"kid": kid})}
+
+
+@pytest.fixture
+def entra_keys(monkeypatch):
+    public = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(SIGNING_KEY.public_key()))
+    keys = {"keys": [{**public, "kid": "1", "use": "sig"}]}
+    monkeypatch.setattr(jwt.PyJWKClient, "fetch_data", lambda self: keys)
+
+
+@pytest.mark.parametrize("headers,status", [
+    ({}, 401),
+    (KEY, 401),
+    ({"Authorization": "Bearer nonsense"}, 401),
+    ({"X-MS-CLIENT-PRINCIPAL-ID": "anna"}, 401),
+    (token(key=OTHER_KEY), 401),
+    (token(kid="2"), 401),
+    (token(key="x" * 32, algorithm="HS256"), 401),
+    (token(key=None, algorithm="none"), 401),
+    (token(exp=int(time.time()) - 600), 401),
+    (token(exp=None), 401),
+    (token(aud="another-api"), 401),
+    (token(iss="https://login.microsoftonline.com/another/v2.0"), 401),
+    (token(oid=None), 401),
+    (token(roles=None), 403),
+    (token(roles=["Another.Role"]), 403),
+    (token(), 404),
+])
+def test_entra_tokens(start, entra_keys, headers, status):
+    assert start(entra=True).get("/jobs/x", headers=headers).status_code == status
+
+
+def test_callers_can_only_read_their_own_jobs(start, entra_keys):
+    c = start(entra=True)
+    r = c.post("/jobs", json={"text": "x", "review": False}, headers=token())
+    path = f"/jobs/{r.json()['id']}"
+    assert c.get(path, headers=token()).status_code == 200
+    assert c.get(path, headers=token(oid="bo")).status_code == 404
+
+
+def test_signing_keys_unavailable(start, monkeypatch):
+    def fail(self):
+        raise jwt.PyJWKClientConnectionError("down")
+
+    monkeypatch.setattr(jwt.PyJWKClient, "fetch_data", fail)
+    assert start(entra=True).get("/jobs/x", headers=token()).status_code == 503
+
+
+@pytest.mark.parametrize("values", [
+    {}, {"ENTRA_TENANT_ID": "t"}, {"PROSEMARK_SERVICE_KEY": "k", "ENTRA_CLIENT_ID": "c"},
+    {"PROSEMARK_SERVICE_KEY": "k", "ENTRA_TENANT_ID": "t", "ENTRA_CLIENT_ID": "c"},
+])
+def test_exactly_one_kind_of_sign_in(monkeypatch, values):
+    for name in ("PROSEMARK_SERVICE_KEY", "ENTRA_TENANT_ID", "ENTRA_CLIENT_ID"):
+        monkeypatch.setenv(name, values.get(name, ""))
+    with pytest.raises(RuntimeError):
+        api.auth.from_environment()

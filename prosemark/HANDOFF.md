@@ -3,7 +3,7 @@
 **Goal.** A tool that annotates specific patterns, defined in linguistics, that are common in LLM prose.
 It is used during development or as a standalone tool.
 
-**Current state.** The HTTP API is built (`api.py`, `foundry.py`) but not deployed.
+**Current state.** The HTTP API is built (`api.py`, `auth.py`, `foundry.py`) but not deployed.
 The plugin and the command line tool stay as they are unless the user says otherwise.
 
 **Decisions**
@@ -24,13 +24,17 @@ The plugin and the command line tool stay as they are unless the user says other
 - Jobs are kept in memory, so there is one process and one replica. Use shared storage before scaling out.
 - The model comes from the server's configuration, through the Foundry SDK. The caller cannot choose it.
 - For each job, only the time, text length, status and duration are logged. Errors do not quote the text.
-- For now there is one API key. Later only assigned users get access, probably with a restricted network.
+- Callers use one shared key (testing) or Entra ID with the app role `Prosemark.User`. The API validates
+  the token itself, so it works on any host and does not trust identity headers from a proxy.
+- A caller can only read their own jobs. With the shared key, everyone is the same caller.
+- In Azure the network will probably be restricted as well.
 - Hosting is Render for testing, and Azure Container Apps later. The code may move to its own repository.
 - A product name counts as one noun. The strict setting treats a run of proper nouns as one name. The
   looser setting counts every noun, because the parser's tags for names vary, and the reviewer decides.
 
 **Not done**
 - The API has not called a real Foundry model. The tests use the real SDK against a local server.
+- Entra ID sign-in has only been tested with tokens that the tests sign themselves.
 - The Docker image has not been built.
 - With the real parser, the noun-stacking example is found, but the quote lacks its first word, "Token".
 - Sentence fragments in lists give some wrong center-embedding matches, such as "if you use it".
@@ -44,7 +48,7 @@ The plugin and the command line tool stay as they are unless the user says other
 **Next**
 1. Deploy to Render with `render.yaml` and run a review with a real Foundry model.
 2. Measure how long reviews take. Batches run one after another. Measure before making this parallel.
-3. Add Entra ID sign-in for assigned users when it moves to Azure Container Apps.
+3. For Azure Container Apps, create the app registration (see the README) and test with a real token.
 4. Annotate about 50 passages by hand and compare `check` and `review` against them.
    For each missed match, note whether spaCy never proposed it or the reviewer rejected it.
    If parse errors cause most misses, try `--parser en_core_web_trf`.
