@@ -41,33 +41,11 @@ function password(value) {
   return value;
 }
 
-export function createApp(db, { setupCode, findCover } = {}) {
+export function createApp(db, { setupCode, gameSource } = {}) {
   const app = express();
   const listeners = new Map(); // response -> member id
   const changed = () => { for (const res of listeners.keys()) res.write('data: changed\n\n'); };
   const disconnect = (memberId) => { for (const [res, mid] of listeners) if (mid === memberId) res.end(); };
-
-  // Runs in the background: a slow or failing cover source never blocks adding a game.
-  const addCover = async (game) => {
-    try {
-      const url = await findCover?.(game.title);
-      if (!url) return;
-      await db.query('UPDATE games SET cover_url = $1 WHERE id = $2', [url, game.id]);
-      changed();
-    } catch (err) {
-      console.error('cover lookup failed:', err.message);
-    }
-  };
-
-  // Games added before covers were configured, or while the source was down.
-  app.locals.backfillCovers = async (pauseMs = 300) => {
-    if (!findCover) return;
-    const { rows } = await db.query('SELECT id, title FROM games WHERE cover_url IS NULL');
-    for (const game of rows) {
-      await addCover(game);
-      await new Promise((resolve) => setTimeout(resolve, pauseMs)); // IGDB allows 4 requests a second
-    }
-  };
 
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
@@ -213,26 +191,59 @@ export function createApp(db, { setupCode, findCover } = {}) {
     res.json({ me: req.member, games: games.rows, ratings: ratings.rows, notes: notes.rows, members: members.rows });
   });
 
+  const askSource = async (ask) => {
+    try {
+      return await ask();
+    } catch (err) {
+      console.error('game source failed:', err.message);
+      return fail(502, 'Game search is unavailable. Try again, or type your own title.');
+    }
+  };
+
+  api.get('/search', async (req, res) => {
+    const q = text(req.query.q, 'Search', 100);
+    res.json({ enabled: !!gameSource, results: gameSource ? await askSource(() => gameSource.search(q)) : [] });
+  });
+
+  // A picked match is looked up again by id, so a client cannot supply its own title or image URL.
+  const chosenGame = async (body) => {
+    if (!body.igdb_id) return { title: text(body.title, 'Title', 100), cover_url: null, igdb_id: null };
+    if (!gameSource || !Number.isInteger(body.igdb_id) || body.igdb_id < 1) fail(400, 'Unknown game.');
+    const match = await askSource(() => gameSource.get(body.igdb_id));
+    if (!match) fail(400, 'Unknown game.');
+    return { title: match.name.slice(0, 100), cover_url: match.cover_url, igdb_id: match.id };
+  };
+
+  // Corrects which game an entry is, keeping its ratings and notes.
+  api.put('/games/:id', async (req, res) => {
+    const gameId = id(req.params.id);
+    const game = await chosenGame(req.body);
+    const { rowCount } = await db.query(
+      'UPDATE games SET title = $2, cover_url = $3, igdb_id = $4 WHERE id = $1',
+      [gameId, game.title, game.cover_url, game.igdb_id],
+    );
+    if (!rowCount) fail(404, 'No such game.');
+    changed();
+    res.json({ ok: true });
+  });
+
   // Adds a game, either as the new current one (the old one moves to the log) or straight to the log.
   api.post('/games', async (req, res) => {
-    const title = text(req.body.title, 'Title', 100);
     const platform = text(req.body.platform, 'Platform', 40, false);
     const current = req.body.current === true;
     const started = date(req.body.started_on, 'Start date');
     const ended = current ? null : date(req.body.ended_on, 'End date');
-    const added = await transaction(db, async (tx) => {
+    const game = await chosenGame(req.body);
+    await transaction(db, async (tx) => {
       await tx.query('LOCK TABLE games IN EXCLUSIVE MODE');
       if (current) await tx.query('UPDATE games SET is_current = false, ended_on = CURRENT_DATE WHERE is_current');
-      const { rows } = await tx.query(
-        `INSERT INTO games (title, platform, is_current, started_on, ended_on)
-         VALUES ($1, $2, $3, COALESCE($4::date, CASE WHEN $3 THEN CURRENT_DATE END), $5)
-         RETURNING id, title`,
-        [title, platform, current, started, ended],
+      await tx.query(
+        `INSERT INTO games (title, platform, is_current, started_on, ended_on, cover_url, igdb_id)
+         VALUES ($1, $2, $3, COALESCE($4::date, CASE WHEN $3 THEN CURRENT_DATE END), $5, $6, $7)`,
+        [game.title, platform, current, started, ended, game.cover_url, game.igdb_id],
       );
-      return rows[0];
     });
     changed();
-    addCover(added);
     res.json({ ok: true });
   });
 

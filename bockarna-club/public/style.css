@@ -58,3 +58,8 @@ li p { margin: .2rem 0; white-space: pre-wrap; }
 .cover { display: block; width: 132px; border: 2px solid var(--cyan); border-radius: 4px; box-shadow: 0 0 12px #2de2ff99; margin-bottom: 1rem; }
 summary .cover { display: inline-block; width: 45px; margin: 0 .6rem; vertical-align: middle; }
 a { color: var(--cyan); }
+.matches { flex-basis: 100%; }
+button.match { display: flex; align-items: center; gap: .6rem; width: 100%; margin-bottom: .4rem; text-align: left; font: inherit; color: var(--text); border-color: #5b3d99; box-shadow: none; }
+button.match:hover, button.match:hover .meta { color: var(--bg); }
+button.match img { width: 36px; }
+.edit, section > .edit { margin: 1rem 0; }

@@ -1,5 +1,17 @@
-// Cover art from IGDB (https://api-docs.igdb.com), which authenticates with Twitch app credentials.
-export function createCoverFinder({ clientId, clientSecret, fetch = globalThis.fetch }) {
+// Game search and cover art from IGDB (https://api-docs.igdb.com), which authenticates with Twitch app credentials.
+const FIELDS = 'fields name, first_release_date, platforms.abbreviation, cover.image_id;';
+
+const toGame = (g) => ({
+  id: g.id,
+  name: g.name,
+  year: g.first_release_date ? new Date(g.first_release_date * 1000).getUTCFullYear() : null,
+  platforms: (g.platforms ?? []).map((p) => p.abbreviation).filter(Boolean),
+  cover_url: g.cover?.image_id
+    ? `https://images.igdb.com/igdb/image/upload/t_cover_big/${encodeURIComponent(g.cover.image_id)}.jpg`
+    : null,
+});
+
+export function createGameSource({ clientId, clientSecret, fetch = globalThis.fetch }) {
   if (!clientId || !clientSecret) return null;
   let token, expires = 0;
 
@@ -9,7 +21,7 @@ export function createCoverFinder({ clientId, clientSecret, fetch = globalThis.f
     return res.json();
   };
 
-  return async function findCover(title) {
+  const query = async (body) => {
     if (Date.now() >= expires) {
       const data = await request('https://id.twitch.tv/oauth2/token', {
         body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, grant_type: 'client_credentials' }),
@@ -19,11 +31,13 @@ export function createCoverFinder({ clientId, clientSecret, fetch = globalThis.f
     }
     const games = await request('https://api.igdb.com/v4/games', {
       headers: { 'Client-ID': clientId, Authorization: `Bearer ${token}` },
-      body: `search "${title.replace(/["\\]/g, ' ')}"; fields name, cover.image_id; limit 10;`,
+      body,
     });
-    // An exact title wins over IGDB's own ranking, which may put a sequel or DLC first.
-    const withCover = games.filter((g) => g.cover?.image_id);
-    const best = withCover.find((g) => g.name.toLowerCase() === title.toLowerCase()) ?? withCover[0];
-    return best ? `https://images.igdb.com/igdb/image/upload/t_cover_big/${encodeURIComponent(best.cover.image_id)}.jpg` : null;
+    return games.map(toGame);
+  };
+
+  return {
+    search: (title) => query(`search "${title.replace(/["\\]/g, ' ')}"; ${FIELDS} limit 8;`),
+    get: async (id) => (await query(`where id = ${Number(id)}; ${FIELDS}`))[0] ?? null,
   };
 }

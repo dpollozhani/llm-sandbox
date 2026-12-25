@@ -2,7 +2,10 @@ const main = document.getElementById('main');
 const nav = document.getElementById('nav');
 const errorBox = document.getElementById('error');
 const drafts = new Map(); // unsaved input, kept across live redraws
-const open = new Set();   // expanded log entries
+const open = new Set();   // expanded log entries and editors
+const picks = new Map();  // form -> the search match the member picked
+const matches = new Map(); // form -> latest search results
+const timers = new Map();
 let board, events, inviteLink;
 
 // Builds DOM nodes. Strings become text nodes, so member input is never parsed as HTML.
@@ -95,10 +98,75 @@ function gameDetails(game) {
 
 const cover = (g) => g.cover_url && h('img', { className: 'cover', src: g.cover_url, alt: '', loading: 'lazy' });
 const dates = (g) => [g.started_on, g.ended_on].filter(Boolean).join(' → ');
+// The list of search matches under a title field.
+function matchList(p) {
+  const list = matches.get(p);
+  const picked = picks.get(p);
+  const el = h('div', { className: 'matches' },
+    picked && h('p', { className: 'meta', textContent: `✓ Picked: ${picked.name}${picked.year ? ` (${picked.year})` : ''}` }),
+    list && !list.length && h('p', { className: 'meta', textContent: 'No matches. Check the spelling, or keep your own title (no cover).' }),
+    list?.map((m) => h('button', {
+      type: 'button',
+      className: 'match',
+      onclick: () => {
+        picks.set(p, m);
+        matches.delete(p);
+        drafts.set(`${p}:title`, m.name);
+        render();
+      },
+    }, m.cover_url && h('img', { src: m.cover_url, alt: '' }),
+    h('span', {}, m.name, h('span', { className: 'meta', textContent: ` ${[m.year, m.platforms.join(', ')].filter(Boolean).join(' · ')}` })))));
+  el.dataset.matches = p;
+  return el;
+}
+
+const showMatches = (p) => main.querySelector(`[data-matches="${p}"]`)?.replaceWith(matchList(p));
+
+function titleInput(p) {
+  const input = field(`${p}:title`, { placeholder: 'Game title', required: true, maxLength: 100, ariaLabel: 'Game title', autocomplete: 'off' });
+  input.addEventListener('input', () => {
+    picks.delete(p);
+    matches.delete(p);
+    showMatches(p);
+    clearTimeout(timers.get(p));
+    const q = input.value.trim();
+    if (q.length < 2) return;
+    // Waits for a pause in typing before searching.
+    timers.set(p, setTimeout(() => act(async () => {
+      const { results, enabled } = await api('GET', `/search?q=${encodeURIComponent(q)}`);
+      if (drafts.get(`${p}:title`)?.trim() !== q || !enabled) return; // outdated answer, or search is off
+      matches.set(p, results);
+      showMatches(p);
+    }), 400));
+  });
+  return input;
+}
+
 const titleFields = (p) => [
-  field(`${p}:title`, { placeholder: 'Game title', required: true, maxLength: 100, ariaLabel: 'Game title' }),
+  titleInput(p),
   field(`${p}:platform`, { placeholder: 'Platform', maxLength: 40, ariaLabel: 'Platform', size: 12 }),
 ];
+
+// The submitted values, with the id of the picked match if there is one.
+const withPick = (p, values) => ({ ...values, igdb_id: picks.get(p)?.id });
+function forget(p) {
+  clearTimeout(timers.get(p));
+  picks.delete(p);
+  matches.delete(p);
+}
+
+function changeGame(g) {
+  const p = `edit${g.id}`;
+  const el = h('details', { className: 'edit', open: open.has(p) },
+    h('summary', { className: 'meta', textContent: 'Change game' }),
+    form({}, async (v) => {
+      await api('PUT', `/games/${g.id}`, withPick(p, v));
+      forget(p);
+      open.delete(p);
+    }, titleInput(p), submitButton('Save'), matchList(p)));
+  el.addEventListener('toggle', () => (el.open ? open.add(p) : open.delete(p)));
+  return el;
+}
 const deleteGame = (g) => board.me.is_admin && button('Delete game', async () => {
   if (!confirm(`Delete "${g.title}" with all its ratings and notes?`)) return;
   await api('DELETE', `/games/${g.id}`);
@@ -118,9 +186,13 @@ function currentSection(game) {
         await api('POST', `/games/${game.id}/finish`);
         await refresh();
       }), deleteGame(game)),
+      changeGame(game),
     ] : h('p', { textContent: 'INSERT COIN: no current game. Pick one!' }),
     h('p', { className: 'meta', textContent: game ? 'Switch game (the current one moves to the log):' : '' }),
-    form({}, (v) => api('POST', '/games', { ...v, current: true }), titleFields('new'), submitButton('Set current')));
+    form({}, async (v) => {
+      await api('POST', '/games', { ...withPick('new', v), current: true });
+      forget('new');
+    }, titleFields('new'), submitButton('Set current'), matchList('new')));
 }
 
 function logSection(games) {
@@ -130,15 +202,18 @@ function logSection(games) {
       const el = h('details', { className: 'card', open: open.has(g.id) },
         h('summary', {}, h('b', { textContent: `★ ${average(g.id)}` }), cover(g), g.title,
           h('span', { className: 'meta', textContent: ` ${[g.platform, dates(g)].filter(Boolean).join(' · ')}` })),
-        gameDetails(g), deleteGame(g));
+        gameDetails(g), changeGame(g), deleteGame(g));
       el.addEventListener('toggle', () => (el.open ? open.add(g.id) : open.delete(g.id)));
       return el;
     }),
     h('p', { className: 'meta', textContent: 'Add an older game to the log:' }),
-    form({}, (v) => api('POST', '/games', v), titleFields('old'),
+    form({}, async (v) => {
+      await api('POST', '/games', withPick('old', v));
+      forget('old');
+    }, titleFields('old'),
       h('label', {}, 'From ', field('old:started_on', { type: 'date' })),
       h('label', {}, 'To ', field('old:ended_on', { type: 'date' })),
-      submitButton('Add to log')));
+      submitButton('Add to log'), matchList('old')));
 }
 
 async function showLink(url, label) {

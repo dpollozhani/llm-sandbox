@@ -2,7 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../db.js';
 import { createApp } from '../app.js';
-import { createCoverFinder } from '../covers.js';
+import { createGameSource } from '../covers.js';
 
 // Needs an empty, disposable database: the tables are dropped first.
 const url = process.env.TEST_DATABASE_URL;
@@ -14,7 +14,9 @@ before(async () => {
   await clean.query('DROP TABLE IF EXISTS notes, ratings, games, sessions, invites, members');
   await clean.end();
   db = await openDb(url);
-  server = createApp(db, { setupCode: 'secret-code' }).listen(0);
+  const doom = { id: 7, name: 'DOOM', year: 1993, platforms: ['PC'], cover_url: 'https://images.igdb.com/d.jpg' };
+  const gameSource = { search: async () => [doom], get: async (i) => (i === doom.id ? doom : null) };
+  server = createApp(db, { setupCode: 'secret-code', gameSource }).listen(0);
   base = `http://localhost:${server.address().port}`;
 });
 
@@ -70,6 +72,14 @@ test('invite-only club flow', { skip: !url && 'set TEST_DATABASE_URL' }, async (
   assert.equal(board.ratings[0].hours, 2.5);
   assert.equal((await friend('DELETE', `/api/notes/${board.notes[0].id}`)).status, 403);
 
+  // Picking a match corrects the entry and keeps its notes.
+  assert.equal((await friend('PUT', `/api/games/${quake.id}`, { igdb_id: 999 })).status, 400);
+  await friend('PUT', `/api/games/${quake.id}`, { igdb_id: 7, title: 'ignored' });
+  board = (await friend('GET', '/api/board')).body;
+  const fixed = board.games.find((g) => g.id === quake.id);
+  assert.deepEqual([fixed.title, fixed.igdb_id, fixed.cover_url], ['DOOM', 7, 'https://images.igdb.com/d.jpg']);
+  assert.equal(board.notes.length, 1);
+
   const pal = board.members.find((m) => m.username === 'pal');
   const reset = (await admin('POST', `/api/members/${pal.id}/reset`)).body.token;
   assert.equal((await stranger('POST', '/api/invite/accept', { token: reset, password: 'newpassword1' })).status, 200);
@@ -80,18 +90,20 @@ test('invite-only club flow', { skip: !url && 'set TEST_DATABASE_URL' }, async (
   assert.equal((await friend('POST', '/api/login', { username: 'pal', password: 'newpassword1' })).status, 401);
 });
 
-test('cover lookup prefers the exact title and reuses the token', async () => {
+test('game source maps results, reuses the token and cannot be broken out of', async () => {
   const calls = [];
   const fetch = async (url, options) => {
     calls.push({ url, body: String(options.body) });
     const data = url.includes('twitch')
       ? { access_token: 't', expires_in: 3600 }
-      : [{ name: 'Hades II', cover: { image_id: 'two' } }, { name: 'Hades', cover: { image_id: 'one' } }];
+      : [{ id: 1, name: 'Doom', first_release_date: 755481600, platforms: [{ abbreviation: 'PC' }], cover: { image_id: 'one' } }];
     return { ok: true, json: async () => data };
   };
-  const find = createCoverFinder({ clientId: 'a', clientSecret: 'b', fetch });
-  assert.match(await find('hades'), /t_cover_big\/one\.jpg$/);
-  assert.match(await find('Ha"des 3'), /two\.jpg$/);
+  const source = createGameSource({ clientId: 'a', clientSecret: 'b', fetch });
+  const [doom] = await source.search('Do"om');
+  assert.deepEqual([doom.year, doom.platforms, doom.cover_url.endsWith('/one.jpg')], [1993, ['PC'], true]);
+  assert.match(calls.at(-1).body, /^search "Do om";/);
+  await source.get(1);
+  assert.match(calls.at(-1).body, /^where id = 1;/);
   assert.equal(calls.filter((c) => c.url.includes('twitch')).length, 1);
-  assert.match(calls.at(-1).body, /^search "Ha des 3";/);
 });

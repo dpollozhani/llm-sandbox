@@ -21,7 +21,9 @@ Run one instance only: live updates are held in memory.
    `http://localhost`, client type **Confidential**.
 2. Set `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` in the service's **Environment** tab.
 
-New games get their cover from IGDB (free for non-commercial use); older ones on the next restart.
+While typing a title, members pick the right match from IGDB (free for non-commercial use), which
+sets the official title and cover. A title that is not picked is saved as typed, without a cover.
+**Change game** corrects an entry and keeps its ratings and notes.
 
 ## Run locally
 
