@@ -18,7 +18,7 @@ Run one instance only: live updates are held in memory.
 ## Cover art
 
 1. At https://dev.twitch.tv/console/apps register an app (needs two-factor login): redirect URL
-   `http://localhost`, client type **Confidential**.
+   your site's `https://` address (unused, but required), client type **Confidential**.
 2. Set `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` in the service's **Environment** tab.
 
 While typing a title, members pick the right match from IGDB (free for non-commercial use), which
