@@ -1,0 +1,72 @@
+import pg from 'pg';
+
+// Return DATE columns as 'YYYY-MM-DD' strings, so no time zone can shift them.
+pg.types.setTypeParser(1082, (v) => v);
+
+const schema = `
+CREATE TABLE IF NOT EXISTS members (
+  id SERIAL PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  is_admin BOOLEAN NOT NULL DEFAULT false,
+  active BOOLEAN NOT NULL DEFAULT true
+);
+CREATE TABLE IF NOT EXISTS invites (
+  token_hash TEXT PRIMARY KEY,
+  member_id INT REFERENCES members(id),  -- set for password resets, null for new members
+  expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  member_id INT NOT NULL REFERENCES members(id),
+  expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE IF NOT EXISTS games (
+  id SERIAL PRIMARY KEY,
+  title TEXT NOT NULL,
+  platform TEXT NOT NULL DEFAULT '',
+  is_current BOOLEAN NOT NULL DEFAULT false,
+  started_on DATE,
+  ended_on DATE
+);
+ALTER TABLE games ADD COLUMN IF NOT EXISTS cover_url TEXT;
+ALTER TABLE games ADD COLUMN IF NOT EXISTS igdb_id INT;
+CREATE UNIQUE INDEX IF NOT EXISTS one_current_game ON games (is_current) WHERE is_current;
+CREATE TABLE IF NOT EXISTS ratings (
+  game_id INT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  member_id INT NOT NULL REFERENCES members(id),
+  score INT CHECK (score BETWEEN 1 AND 10),
+  hours NUMERIC(7,1) CHECK (hours >= 0),
+  PRIMARY KEY (game_id, member_id)
+);
+CREATE TABLE IF NOT EXISTS notes (
+  id SERIAL PRIMARY KEY,
+  game_id INT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  member_id INT NOT NULL REFERENCES members(id),
+  body TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+`;
+
+export async function openDb(connectionString) {
+  const pool = new pg.Pool({ connectionString });
+  // An idle connection dropped by the server must not crash the process.
+  pool.on('error', (err) => console.error('database connection error:', err.message));
+  await pool.query(schema);
+  return pool;
+}
+
+export async function transaction(pool, fn) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}

@@ -1,0 +1,341 @@
+import express from 'express';
+import { fileURLToPath } from 'node:url';
+import { transaction } from './db.js';
+import {
+  SESSION_DAYS, hashPassword, verifyPassword, sameSecret, newToken, sha256,
+  readSession, setSession, rateLimit,
+} from './auth.js';
+
+const path = (p) => fileURLToPath(new URL(p, import.meta.url));
+
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+const fail = (status, message) => { throw new HttpError(status, message); };
+
+function text(value, name, max, required = true) {
+  const s = typeof value === 'string' ? value.trim() : '';
+  if (required && !s) fail(400, `${name} is required.`);
+  if (s.length > max) fail(400, `${name} can be at most ${max} characters.`);
+  return s;
+}
+
+function date(value, name) {
+  if (!value) return null;
+  const ok = /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value))
+    && new Date(value).toISOString().startsWith(value);
+  if (!ok) fail(400, `${name} is not a valid date.`);
+  return value;
+}
+
+const id = (value) => (/^\d{1,9}$/.test(value) ? Number(value) : fail(404, 'Not found.'));
+
+function credentials(body) {
+  const username = text(body.username, 'Name', 24).toLowerCase();
+  if (!/^[\p{L}\p{N}_-]{2,24}$/u.test(username)) fail(400, 'Name: 2-24 letters, digits, _ or -.');
+  return { username, password: password(body.password) };
+}
+
+function password(value) {
+  if (typeof value !== 'string' || value.length < 8 || value.length > 200) fail(400, 'Password: at least 8 characters.');
+  return value;
+}
+
+export function createApp(db, { setupCode, gameSource } = {}) {
+  const app = express();
+  const listeners = new Map(); // response -> member id
+  const changed = () => { for (const res of listeners.keys()) res.write('data: changed\n\n'); };
+  const disconnect = (memberId) => { for (const [res, mid] of listeners) if (mid === memberId) res.end(); };
+
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  app.use((req, res, next) => {
+    res.set({
+      'Content-Security-Policy': "default-src 'self'; img-src 'self' https://images.igdb.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+    });
+    // A cross-site page cannot send JSON without a CORS preflight, which is never granted.
+    if (req.method !== 'GET' && !req.is('application/json')) return res.status(415).json({ error: 'JSON only.' });
+    next();
+  });
+  app.use(express.json({ limit: '20kb' }));
+  app.use(express.static(path('./public')));
+  app.use('/fonts/press', express.static(path('./node_modules/@fontsource/press-start-2p/files')));
+  app.use('/fonts/vt', express.static(path('./node_modules/@fontsource/vt323/files')));
+
+  // No database query: frequent health checks would keep a free database awake.
+  app.get('/health', (req, res) => {
+    res.json({ ok: true });
+  });
+
+  const startSession = async (req, res, memberId) => {
+    const token = newToken();
+    await db.query('DELETE FROM sessions WHERE expires_at < now()');
+    await db.query(
+      `INSERT INTO sessions VALUES ($1, $2, now() + interval '${SESSION_DAYS} days')`,
+      [sha256(token), memberId],
+    );
+    setSession(req, res, token);
+  };
+
+  const limit = rateLimit();
+
+  app.get('/api/status', async (req, res) => {
+    const { rows } = await db.query('SELECT 1 FROM members LIMIT 1');
+    res.json({ needsSetup: rows.length === 0 });
+  });
+
+  // Creates the first admin. Closed for good once any member exists.
+  app.post('/api/setup', limit, async (req, res) => {
+    if (!setupCode || !sameSecret(String(req.body.code ?? ''), setupCode)) fail(403, 'Wrong setup code.');
+    const { username, password: pw } = credentials(req.body);
+    const hash = await hashPassword(pw);
+    const memberId = await transaction(db, async (tx) => {
+      await tx.query('LOCK TABLE members');
+      if ((await tx.query('SELECT 1 FROM members LIMIT 1')).rowCount) fail(403, 'The club already has an admin.');
+      const q = 'INSERT INTO members (username, password_hash, is_admin) VALUES ($1, $2, true) RETURNING id';
+      return (await tx.query(q, [username, hash])).rows[0].id;
+    });
+    await startSession(req, res, memberId);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/login', limit, async (req, res) => {
+    const username = String(req.body.username ?? '').trim().toLowerCase();
+    const { rows } = await db.query('SELECT * FROM members WHERE username = $1 AND active', [username]);
+    if (!rows[0] || !(await verifyPassword(String(req.body.password ?? ''), rows[0].password_hash))) {
+      fail(401, 'Wrong name or password.');
+    }
+    await startSession(req, res, rows[0].id);
+    res.json({ ok: true });
+  });
+
+  const findInvite = async (q, token, lock = '') => {
+    const { rows } = await q.query(
+      `SELECT i.token_hash, i.member_id, m.username FROM invites i
+       LEFT JOIN members m ON m.id = i.member_id
+       WHERE i.token_hash = $1 AND i.expires_at > now() AND (i.member_id IS NULL OR m.active) ${lock}`,
+      [sha256(String(token ?? ''))],
+    );
+    return rows[0] ?? fail(404, 'This invite is invalid or has expired.');
+  };
+
+  app.post('/api/invite/check', limit, async (req, res) => {
+    const invite = await findInvite(db, req.body.token);
+    res.json({ resetFor: invite.username });
+  });
+
+  app.post('/api/invite/accept', limit, async (req, res) => {
+    const memberId = await transaction(db, async (tx) => {
+      // FOR UPDATE makes a link usable exactly once, even with two requests at the same time.
+      const invite = await findInvite(tx, req.body.token, 'FOR UPDATE OF i');
+      await tx.query('DELETE FROM invites WHERE token_hash = $1', [invite.token_hash]);
+      if (invite.member_id) {
+        const hash = await hashPassword(password(req.body.password));
+        await tx.query('UPDATE members SET password_hash = $1 WHERE id = $2', [hash, invite.member_id]);
+        await tx.query('DELETE FROM sessions WHERE member_id = $1', [invite.member_id]);
+        return invite.member_id;
+      }
+      const { username, password: pw } = credentials(req.body);
+      const { rows } = await tx.query(
+        `INSERT INTO members (username, password_hash) VALUES ($1, $2)
+         ON CONFLICT (username) DO NOTHING RETURNING id`,
+        [username, await hashPassword(pw)],
+      );
+      return rows[0]?.id ?? fail(409, 'That name is taken.');
+    });
+    await startSession(req, res, memberId);
+    changed();
+    res.json({ ok: true });
+  });
+
+  // Everything below is for signed-in members only.
+  const api = express.Router();
+  app.use('/api', api);
+  api.use(async (req, res, next) => {
+    const token = readSession(req);
+    const { rows } = token ? await db.query(
+      `SELECT m.id, m.username, m.is_admin FROM sessions s JOIN members m ON m.id = s.member_id
+       WHERE s.token_hash = $1 AND s.expires_at > now() AND m.active`,
+      [sha256(token)],
+    ) : { rows: [] };
+    if (!rows[0]) fail(401, 'Please sign in.');
+    req.member = rows[0];
+    next();
+  });
+  const admin = (req, res, next) => (req.member.is_admin ? next() : fail(403, 'Admins only.'));
+
+  api.post('/logout', async (req, res) => {
+    await db.query('DELETE FROM sessions WHERE token_hash = $1', [sha256(readSession(req))]);
+    setSession(req, res, '');
+    disconnect(req.member.id);
+    res.json({ ok: true });
+  });
+
+  api.get('/events', (req, res) => {
+    res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' });
+    res.write('retry: 3000\n\n');
+    listeners.set(res, req.member.id);
+    const beat = setInterval(() => res.write(': ping\n\n'), 25_000);
+    res.on('close', () => { clearInterval(beat); listeners.delete(res); });
+  });
+
+  api.get('/board', async (req, res) => {
+    const [games, ratings, notes, members] = await Promise.all([
+      db.query('SELECT * FROM games ORDER BY ended_on DESC NULLS LAST, id DESC'),
+      db.query('SELECT game_id, member_id, score, hours::float FROM ratings'),
+      db.query('SELECT id, game_id, member_id, body, created_at FROM notes ORDER BY id DESC'),
+      db.query('SELECT id, username, is_admin, active FROM members ORDER BY username'),
+    ]);
+    res.json({ me: req.member, games: games.rows, ratings: ratings.rows, notes: notes.rows, members: members.rows });
+  });
+
+  const askSource = async (ask) => {
+    try {
+      return await ask();
+    } catch (err) {
+      console.error('game source failed:', err.message);
+      return fail(502, 'Game search is unavailable. Try again, or type your own title.');
+    }
+  };
+
+  api.get('/search', async (req, res) => {
+    const q = text(req.query.q, 'Search', 100);
+    res.json({ enabled: !!gameSource, results: gameSource ? await askSource(() => gameSource.search(q)) : [] });
+  });
+
+  // A picked match is looked up again by id, so a client cannot supply its own title or image URL.
+  const chosenGame = async (body) => {
+    if (!body.igdb_id) return { title: text(body.title, 'Title', 100), cover_url: null, igdb_id: null };
+    if (!gameSource || !Number.isInteger(body.igdb_id) || body.igdb_id < 1) fail(400, 'Unknown game.');
+    const match = await askSource(() => gameSource.get(body.igdb_id));
+    if (!match) fail(400, 'Unknown game.');
+    return { title: match.name.slice(0, 100), cover_url: match.cover_url, igdb_id: match.id };
+  };
+
+  // Corrects which game an entry is, keeping its ratings and notes.
+  api.put('/games/:id', async (req, res) => {
+    const gameId = id(req.params.id);
+    const game = await chosenGame(req.body);
+    const { rowCount } = await db.query(
+      'UPDATE games SET title = $2, cover_url = $3, igdb_id = $4 WHERE id = $1',
+      [gameId, game.title, game.cover_url, game.igdb_id],
+    );
+    if (!rowCount) fail(404, 'No such game.');
+    changed();
+    res.json({ ok: true });
+  });
+
+  // Adds a game, either as the new current one (the old one moves to the log) or straight to the log.
+  api.post('/games', async (req, res) => {
+    const platform = text(req.body.platform, 'Platform', 40, false);
+    const current = req.body.current === true;
+    const started = date(req.body.started_on, 'Start date');
+    const ended = current ? null : date(req.body.ended_on, 'End date');
+    const game = await chosenGame(req.body);
+    await transaction(db, async (tx) => {
+      await tx.query('LOCK TABLE games IN EXCLUSIVE MODE');
+      if (current) await tx.query('UPDATE games SET is_current = false, ended_on = CURRENT_DATE WHERE is_current');
+      await tx.query(
+        `INSERT INTO games (title, platform, is_current, started_on, ended_on, cover_url, igdb_id)
+         VALUES ($1, $2, $3, COALESCE($4::date, CASE WHEN $3 THEN CURRENT_DATE END), $5, $6, $7)`,
+        [game.title, platform, current, started, ended, game.cover_url, game.igdb_id],
+      );
+    });
+    changed();
+    res.json({ ok: true });
+  });
+
+  api.post('/games/:id/finish', async (req, res) => {
+    const { rowCount } = await db.query(
+      'UPDATE games SET is_current = false, ended_on = CURRENT_DATE WHERE id = $1 AND is_current',
+      [id(req.params.id)],
+    );
+    if (!rowCount) fail(409, 'That is no longer the current game.');
+    changed();
+    res.json({ ok: true });
+  });
+
+  api.delete('/games/:id', admin, async (req, res) => {
+    await db.query('DELETE FROM games WHERE id = $1', [id(req.params.id)]);
+    changed();
+    res.json({ ok: true });
+  });
+
+  const requireGame = async (gameId) => {
+    if (!(await db.query('SELECT 1 FROM games WHERE id = $1', [gameId])).rowCount) fail(404, 'No such game.');
+  };
+
+  api.put('/games/:id/rating', async (req, res) => {
+    const gameId = id(req.params.id);
+    const score = req.body.score ? Number(req.body.score) : null;
+    const hours = req.body.hours === '' || req.body.hours == null ? null : Number(req.body.hours);
+    if (score !== null && !(Number.isInteger(score) && score >= 1 && score <= 10)) fail(400, 'Score: 1-10.');
+    if (hours !== null && !(hours >= 0 && hours <= 100_000)) fail(400, 'Hours: 0-100000.');
+    await requireGame(gameId);
+    await db.query(
+      `INSERT INTO ratings VALUES ($1, $2, $3, $4)
+       ON CONFLICT (game_id, member_id) DO UPDATE SET score = $3, hours = $4`,
+      [gameId, req.member.id, score, hours],
+    );
+    changed();
+    res.json({ ok: true });
+  });
+
+  api.post('/games/:id/notes', async (req, res) => {
+    const gameId = id(req.params.id);
+    const body = text(req.body.body, 'Note', 2000);
+    await requireGame(gameId);
+    await db.query('INSERT INTO notes (game_id, member_id, body) VALUES ($1, $2, $3)', [gameId, req.member.id, body]);
+    changed();
+    res.json({ ok: true });
+  });
+
+  api.delete('/notes/:id', async (req, res) => {
+    const { rowCount } = await db.query(
+      'DELETE FROM notes WHERE id = $1 AND (member_id = $2 OR $3)',
+      [id(req.params.id), req.member.id, req.member.is_admin],
+    );
+    if (!rowCount) fail(403, 'You can only delete your own notes.');
+    changed();
+    res.json({ ok: true });
+  });
+
+  const createInvite = async (memberId) => {
+    const token = newToken();
+    await db.query('DELETE FROM invites WHERE expires_at < now() OR member_id = $1', [memberId]);
+    await db.query("INSERT INTO invites VALUES ($1, $2, now() + interval '7 days')", [sha256(token), memberId]);
+    return token;
+  };
+
+  api.post('/invites', admin, async (req, res) => res.json({ token: await createInvite(null) }));
+
+  api.post('/members/:id/reset', admin, async (req, res) => {
+    const memberId = id(req.params.id);
+    if (!(await db.query('SELECT 1 FROM members WHERE id = $1 AND active', [memberId])).rowCount) fail(404, 'No such member.');
+    res.json({ token: await createInvite(memberId) });
+  });
+
+  api.put('/members/:id', admin, async (req, res) => {
+    const memberId = id(req.params.id);
+    if (memberId === req.member.id) fail(400, 'You cannot remove yourself.');
+    const active = req.body.active === true;
+    await db.query('UPDATE members SET active = $1 WHERE id = $2', [active, memberId]);
+    if (!active) {
+      await db.query('DELETE FROM sessions WHERE member_id = $1', [memberId]);
+      await db.query('DELETE FROM invites WHERE member_id = $1', [memberId]);
+      disconnect(memberId);
+    }
+    changed();
+    res.json({ ok: true });
+  });
+
+  app.use((err, req, res, next) => {
+    const status = err.status || 500;
+    if (status === 500) console.error(err);
+    res.status(status).json({ error: status === 500 ? 'Something went wrong.' : err.message });
+  });
+
+  return app;
+}
