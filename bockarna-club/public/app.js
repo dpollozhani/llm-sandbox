@@ -93,6 +93,7 @@ function gameDetails(game) {
   ];
 }
 
+const cover = (g) => g.cover_url && h('img', { className: 'cover', src: g.cover_url, alt: '', loading: 'lazy' });
 const dates = (g) => [g.started_on, g.ended_on].filter(Boolean).join(' → ');
 const titleFields = (p) => [
   field(`${p}:title`, { placeholder: 'Game title', required: true, maxLength: 100, ariaLabel: 'Game title' }),
@@ -108,6 +109,7 @@ function currentSection(game) {
   return h('section', { className: 'hero' },
     h('h2', { textContent: '▶ Now playing' }),
     game ? [
+      cover(game),
       h('h3', { textContent: game.title }),
       h('p', { className: 'meta', textContent: [game.platform, `since ${game.started_on}`].filter(Boolean).join(' · ') }),
       gameDetails(game),
@@ -126,7 +128,7 @@ function logSection(games) {
     h('h2', { textContent: `Game log (${games.length})` }),
     games.map((g) => {
       const el = h('details', { className: 'card', open: open.has(g.id) },
-        h('summary', {}, h('b', { textContent: `★ ${average(g.id)}` }), g.title,
+        h('summary', {}, h('b', { textContent: `★ ${average(g.id)}` }), cover(g), g.title,
           h('span', { className: 'meta', textContent: ` ${[g.platform, dates(g)].filter(Boolean).join(' · ')}` })),
         gameDetails(g), deleteGame(g));
       el.addEventListener('toggle', () => (el.open ? open.add(g.id) : open.delete(g.id)));
@@ -167,7 +169,8 @@ function render() {
   const current = board.games.find((g) => g.is_current);
   nav.replaceChildren(h('span', { className: 'meta', textContent: `Player: ${board.me.username} ` }),
     button('Log out', async () => { await api('POST', '/logout'); location.reload(); }, 'small'));
-  main.replaceChildren(currentSection(current), logSection(board.games.filter((g) => !g.is_current)), membersSection());
+  main.replaceChildren(currentSection(current), logSection(board.games.filter((g) => !g.is_current)), membersSection(),
+    h('footer', { className: 'meta' }, 'Cover art from ', h('a', { href: 'https://www.igdb.com', textContent: 'IGDB', target: '_blank', rel: 'noopener' })));
   if (focused) main.querySelector(`[data-key="${focused}"]`)?.focus();
 }
 

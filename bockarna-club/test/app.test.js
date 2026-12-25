@@ -2,6 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../db.js';
 import { createApp } from '../app.js';
+import { createCoverFinder } from '../covers.js';
 
 // Needs an empty, disposable database: the tables are dropped first.
 const url = process.env.TEST_DATABASE_URL;
@@ -77,4 +78,20 @@ test('invite-only club flow', { skip: !url && 'set TEST_DATABASE_URL' }, async (
   await admin('PUT', `/api/members/${pal.id}`, { active: false });
   assert.equal((await stranger('GET', '/api/board')).status, 401);
   assert.equal((await friend('POST', '/api/login', { username: 'pal', password: 'newpassword1' })).status, 401);
+});
+
+test('cover lookup prefers the exact title and reuses the token', async () => {
+  const calls = [];
+  const fetch = async (url, options) => {
+    calls.push({ url, body: String(options.body) });
+    const data = url.includes('twitch')
+      ? { access_token: 't', expires_in: 3600 }
+      : [{ name: 'Hades II', cover: { image_id: 'two' } }, { name: 'Hades', cover: { image_id: 'one' } }];
+    return { ok: true, json: async () => data };
+  };
+  const find = createCoverFinder({ clientId: 'a', clientSecret: 'b', fetch });
+  assert.match(await find('hades'), /t_cover_big\/one\.jpg$/);
+  assert.match(await find('Ha"des 3'), /two\.jpg$/);
+  assert.equal(calls.filter((c) => c.url.includes('twitch')).length, 1);
+  assert.match(calls.at(-1).body, /^search "Ha des 3";/);
 });

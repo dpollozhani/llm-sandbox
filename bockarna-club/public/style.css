@@ -55,3 +55,6 @@ ul { list-style: none; padding: 0; margin: 1rem 0; }
 li { border-top: 1px dashed #5b3d99; padding: .5rem 0; overflow-wrap: anywhere; }
 li p { margin: .2rem 0; white-space: pre-wrap; }
 #error { color: var(--yellow); border: 2px solid var(--yellow); padding: .5rem 1rem; position: sticky; top: .5rem; background: var(--bg); z-index: 1; }
+.cover { display: block; width: 132px; border: 2px solid var(--cyan); border-radius: 4px; box-shadow: 0 0 12px #2de2ff99; margin-bottom: 1rem; }
+summary .cover { display: inline-block; width: 45px; margin: 0 .6rem; vertical-align: middle; }
+a { color: var(--cyan); }

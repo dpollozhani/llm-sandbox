@@ -15,6 +15,14 @@ Invite-only game tracker: one current game to rate and discuss, plus a log of pl
 The free web service sleeps after 15 idle minutes, so the next visit takes up to a minute.
 Run one instance only: live updates are held in memory.
 
+## Cover art
+
+1. At https://dev.twitch.tv/console/apps register an app (needs two-factor login): redirect URL
+   `http://localhost`, client type **Confidential**.
+2. Set `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` in the service's **Environment** tab.
+
+New games get their cover from IGDB (free for non-commercial use); older ones on the next restart.
+
 ## Run locally
 
     npm install

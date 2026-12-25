@@ -41,17 +41,39 @@ function password(value) {
   return value;
 }
 
-export function createApp(db, { setupCode } = {}) {
+export function createApp(db, { setupCode, findCover } = {}) {
   const app = express();
   const listeners = new Map(); // response -> member id
   const changed = () => { for (const res of listeners.keys()) res.write('data: changed\n\n'); };
   const disconnect = (memberId) => { for (const [res, mid] of listeners) if (mid === memberId) res.end(); };
 
+  // Runs in the background: a slow or failing cover source never blocks adding a game.
+  const addCover = async (game) => {
+    try {
+      const url = await findCover?.(game.title);
+      if (!url) return;
+      await db.query('UPDATE games SET cover_url = $1 WHERE id = $2', [url, game.id]);
+      changed();
+    } catch (err) {
+      console.error('cover lookup failed:', err.message);
+    }
+  };
+
+  // Games added before covers were configured, or while the source was down.
+  app.locals.backfillCovers = async (pauseMs = 300) => {
+    if (!findCover) return;
+    const { rows } = await db.query('SELECT id, title FROM games WHERE cover_url IS NULL');
+    for (const game of rows) {
+      await addCover(game);
+      await new Promise((resolve) => setTimeout(resolve, pauseMs)); // IGDB allows 4 requests a second
+    }
+  };
+
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use((req, res, next) => {
     res.set({
-      'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      'Content-Security-Policy': "default-src 'self'; img-src 'self' https://images.igdb.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
     });
@@ -198,16 +220,19 @@ export function createApp(db, { setupCode } = {}) {
     const current = req.body.current === true;
     const started = date(req.body.started_on, 'Start date');
     const ended = current ? null : date(req.body.ended_on, 'End date');
-    await transaction(db, async (tx) => {
+    const added = await transaction(db, async (tx) => {
       await tx.query('LOCK TABLE games IN EXCLUSIVE MODE');
       if (current) await tx.query('UPDATE games SET is_current = false, ended_on = CURRENT_DATE WHERE is_current');
-      await tx.query(
+      const { rows } = await tx.query(
         `INSERT INTO games (title, platform, is_current, started_on, ended_on)
-         VALUES ($1, $2, $3, COALESCE($4::date, CASE WHEN $3 THEN CURRENT_DATE END), $5)`,
+         VALUES ($1, $2, $3, COALESCE($4::date, CASE WHEN $3 THEN CURRENT_DATE END), $5)
+         RETURNING id, title`,
         [title, platform, current, started, ended],
       );
+      return rows[0];
     });
     changed();
+    addCover(added);
     res.json({ ok: true });
   });
 

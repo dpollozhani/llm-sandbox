@@ -104,6 +104,11 @@ services:
       # Postgres connection string (a free Neon database, see the README).
       - key: DATABASE_URL
         sync: false
+      # Twitch app credentials for cover art from IGDB. Optional.
+      - key: TWITCH_CLIENT_ID
+        sync: false
+      - key: TWITCH_CLIENT_SECRET
+        sync: false
       # Needed once, to create the first admin account.
       - key: SETUP_CODE
         generateValue: true

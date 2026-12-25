@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS games (
   started_on DATE,
   ended_on DATE
 );
+ALTER TABLE games ADD COLUMN IF NOT EXISTS cover_url TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS one_current_game ON games (is_current) WHERE is_current;
 CREATE TABLE IF NOT EXISTS ratings (
   game_id INT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
