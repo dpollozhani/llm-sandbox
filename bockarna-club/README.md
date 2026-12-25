@@ -1,0 +1,25 @@
+# Bockarna Snuse Game Club
+
+Invite-only game tracker: one current game to rate and discuss, plus a log of played games.
+
+## Deploy for free (Render + Neon)
+
+1. Create a free project at https://neon.tech (region Frankfurt) and copy its connection string.
+   Don't use Render's free Postgres: it is deleted after 30 days.
+2. In Render: **New > Blueprint**, select this repo (`render.yaml`). Set `DATABASE_URL` for
+   `bockarna-club` to the connection string.
+3. Open the service's **Environment** tab and copy `SETUP_CODE`.
+4. Open the site and create the admin account with that code.
+5. Invite members with **Create invite link** (single use, valid 7 days).
+
+The free web service sleeps after 15 idle minutes, so the next visit takes up to a minute.
+Run one instance only: live updates are held in memory.
+
+## Run locally
+
+    npm install
+    DATABASE_URL=postgres://localhost/bockarna SETUP_CODE=dev npm start
+
+Tests need a disposable database (its tables are dropped):
+
+    TEST_DATABASE_URL=postgres://localhost/bockarna_test npm test

@@ -86,3 +86,24 @@ services:
         sync: false
       - key: AZURE_CLIENT_SECRET
         sync: false
+
+  # Bockarna Snuse Game Club, see bockarna-club/README.md. Live updates are held
+  # in memory: do not run more than one instance.
+  - type: web
+    name: bockarna-club
+    runtime: node
+    plan: free
+    region: frankfurt
+    rootDir: bockarna-club
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Postgres connection string (a free Neon database, see the README).
+      - key: DATABASE_URL
+        sync: false
+      # Needed once, to create the first admin account.
+      - key: SETUP_CODE
+        generateValue: true

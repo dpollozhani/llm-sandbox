@@ -1,0 +1,223 @@
+const main = document.getElementById('main');
+const nav = document.getElementById('nav');
+const errorBox = document.getElementById('error');
+const drafts = new Map(); // unsaved input, kept across live redraws
+const open = new Set();   // expanded log entries
+let board, events, inviteLink;
+
+// Builds DOM nodes. Strings become text nodes, so member input is never parsed as HTML.
+function h(tag, props = {}, ...children) {
+  const el = Object.assign(document.createElement(tag), props);
+  el.append(...children.flat(Infinity).filter((c) => c != null && c !== false));
+  return el;
+}
+
+async function api(method, url, body) {
+  const res = await fetch(`/api${url}`, {
+    method,
+    headers: method === 'GET' ? {} : { 'Content-Type': 'application/json' },
+    body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error || 'Request failed.'), { status: res.status });
+  return data;
+}
+
+function showError(err) {
+  errorBox.textContent = err?.message ?? '';
+  errorBox.hidden = !err;
+}
+
+async function act(fn) {
+  try { showError(); await fn(); } catch (err) { showError(err); }
+}
+
+// A form field. Its value survives redraws until the form is submitted.
+function field(key, props, tag = 'input', ...children) {
+  const el = h(tag, { name: key.split(':').pop(), ...props }, ...children);
+  el.dataset.key = key;
+  if (drafts.has(key)) el.value = drafts.get(key);
+  el.addEventListener('input', () => drafts.set(key, el.value));
+  return el;
+}
+
+function form(props, submit, ...children) {
+  const el = h('form', props, ...children);
+  el.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const values = Object.fromEntries(new FormData(el));
+    act(async () => {
+      await submit(values);
+      for (const input of el.querySelectorAll('[data-key]')) drafts.delete(input.dataset.key);
+      if (board) await refresh();
+    });
+  });
+  return el;
+}
+
+const button = (label, onclick, className = '') => h('button', { type: 'button', textContent: label, className, onclick: () => act(onclick) });
+const submitButton = (label) => h('button', { textContent: label });
+const name = (memberId) => board.members.find((m) => m.id === memberId)?.username ?? '?';
+
+function average(gameId) {
+  const scores = board.ratings.filter((r) => r.game_id === gameId && r.score).map((r) => r.score);
+  return scores.length ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1) : '-';
+}
+
+function gameDetails(game) {
+  const ratings = board.ratings.filter((r) => r.game_id === game.id);
+  const mine = ratings.find((r) => r.member_id === board.me.id);
+  const score = field(`g${game.id}:score`, {}, 'select',
+    h('option', { value: '', textContent: '-' }),
+    Array.from({ length: 10 }, (_, i) => h('option', { value: String(i + 1), textContent: String(i + 1) })));
+  const hours = field(`g${game.id}:hours`, { type: 'number', min: 0, max: 100000, step: 0.1, size: 6 });
+  if (!drafts.has(`g${game.id}:score`)) score.value = mine?.score ?? '';
+  if (!drafts.has(`g${game.id}:hours`)) hours.value = mine?.hours ?? '';
+
+  return [
+    h('p', {}, 'Club score: ', h('span', { className: 'score', textContent: `${average(game.id)}/10` })),
+    h('p', { className: 'meta' }, ratings.map((r) => `${name(r.member_id)}: ${r.score ?? '-'}/10${r.hours != null ? ` (${r.hours}h)` : ''}`).join('  |  ') || 'No ratings yet.'),
+    form({}, (v) => api('PUT', `/games/${game.id}/rating`, v),
+      h('label', {}, 'My score ', score), h('label', {}, 'Hours ', hours), submitButton('Save')),
+    h('ul', {}, board.notes.filter((n) => n.game_id === game.id).map((n) => h('li', {},
+      h('div', { className: 'row meta' }, `${name(n.member_id)} · ${new Date(n.created_at).toLocaleString()}`,
+        (n.member_id === board.me.id || board.me.is_admin) && button('Delete', async () => {
+          if (!confirm('Delete this note?')) return;
+          await api('DELETE', `/notes/${n.id}`);
+          await refresh();
+        }, 'small')),
+      h('p', { textContent: n.body })))),
+    form({}, (v) => api('POST', `/games/${game.id}/notes`, v),
+      field(`g${game.id}:body`, { rows: 2, maxLength: 2000, required: true, placeholder: 'Tips, hot takes, where you are stuck...', ariaLabel: 'New note' }, 'textarea'),
+      submitButton('Post note')),
+  ];
+}
+
+const dates = (g) => [g.started_on, g.ended_on].filter(Boolean).join(' → ');
+const titleFields = (p) => [
+  field(`${p}:title`, { placeholder: 'Game title', required: true, maxLength: 100, ariaLabel: 'Game title' }),
+  field(`${p}:platform`, { placeholder: 'Platform', maxLength: 40, ariaLabel: 'Platform', size: 12 }),
+];
+const deleteGame = (g) => board.me.is_admin && button('Delete game', async () => {
+  if (!confirm(`Delete "${g.title}" with all its ratings and notes?`)) return;
+  await api('DELETE', `/games/${g.id}`);
+  await refresh();
+}, 'small');
+
+function currentSection(game) {
+  return h('section', { className: 'hero' },
+    h('h2', { textContent: '▶ Now playing' }),
+    game ? [
+      h('h3', { textContent: game.title }),
+      h('p', { className: 'meta', textContent: [game.platform, `since ${game.started_on}`].filter(Boolean).join(' · ') }),
+      gameDetails(game),
+      h('div', { className: 'row' }, button('Finish game', async () => {
+        if (!confirm(`Move "${game.title}" to the log?`)) return;
+        await api('POST', `/games/${game.id}/finish`);
+        await refresh();
+      }), deleteGame(game)),
+    ] : h('p', { textContent: 'INSERT COIN: no current game. Pick one!' }),
+    h('p', { className: 'meta', textContent: game ? 'Switch game (the current one moves to the log):' : '' }),
+    form({}, (v) => api('POST', '/games', { ...v, current: true }), titleFields('new'), submitButton('Set current')));
+}
+
+function logSection(games) {
+  return h('section', {},
+    h('h2', { textContent: `Game log (${games.length})` }),
+    games.map((g) => {
+      const el = h('details', { className: 'card', open: open.has(g.id) },
+        h('summary', {}, h('b', { textContent: `★ ${average(g.id)}` }), g.title,
+          h('span', { className: 'meta', textContent: ` ${[g.platform, dates(g)].filter(Boolean).join(' · ')}` })),
+        gameDetails(g), deleteGame(g));
+      el.addEventListener('toggle', () => (el.open ? open.add(g.id) : open.delete(g.id)));
+      return el;
+    }),
+    h('p', { className: 'meta', textContent: 'Add an older game to the log:' }),
+    form({}, (v) => api('POST', '/games', v), titleFields('old'),
+      h('label', {}, 'From ', field('old:started_on', { type: 'date' })),
+      h('label', {}, 'To ', field('old:ended_on', { type: 'date' })),
+      submitButton('Add to log')));
+}
+
+async function showLink(url) {
+  const { token } = await api('POST', url);
+  inviteLink = `${location.origin}/#invite=${token}`;
+  render();
+}
+
+function membersSection() {
+  return h('section', {},
+    h('h2', { textContent: 'Members' }),
+    h('ul', {}, board.members.map((m) => h('li', { className: 'row' },
+      `${m.username}${m.is_admin ? ' (admin)' : ''}${m.active ? '' : ' (removed)'}`,
+      board.me.is_admin && m.active && button('Password link', () => showLink(`/members/${m.id}/reset`), 'small'),
+      board.me.is_admin && m.id !== board.me.id && button(m.active ? 'Remove' : 'Restore', async () => {
+        if (m.active && !confirm(`Remove ${m.username} from the club?`)) return;
+        await api('PUT', `/members/${m.id}`, { active: !m.active });
+        await refresh();
+      }, 'small')))),
+    board.me.is_admin && button('Create invite link', () => showLink('/invites')),
+    inviteLink && h('p', {}, 'Send this link (works once, for 7 days):',
+      h('input', { readOnly: true, value: inviteLink, size: 60, onfocus: (e) => e.target.select(), ariaLabel: 'Invite link' })));
+}
+
+function render() {
+  const focused = document.activeElement?.dataset?.key;
+  const current = board.games.find((g) => g.is_current);
+  nav.replaceChildren(h('span', { className: 'meta', textContent: `Player: ${board.me.username} ` }),
+    button('Log out', async () => { await api('POST', '/logout'); location.reload(); }, 'small'));
+  main.replaceChildren(currentSection(current), logSection(board.games.filter((g) => !g.is_current)), membersSection());
+  if (focused) main.querySelector(`[data-key="${focused}"]`)?.focus();
+}
+
+async function refresh() {
+  try {
+    board = await api('GET', '/board');
+  } catch (err) {
+    if (err.status !== 401) throw err;
+    events?.close();
+    board = null;
+    return authScreen();
+  }
+  render();
+}
+
+async function start() {
+  await refresh();
+  if (!board) return;
+  events = new EventSource('/api/events');
+  events.onmessage = () => act(refresh);
+  // Catches up on anything missed while disconnected.
+  events.onopen = () => act(refresh);
+}
+
+function authCard(title, url, extra, { askName = true, newPassword = false } = {}) {
+  nav.replaceChildren();
+  main.replaceChildren(h('section', { className: 'hero' },
+    h('h2', { textContent: title }),
+    form({ className: 'stack' }, async (v) => {
+      await api('POST', url, { ...v, ...extra });
+      history.replaceState(null, '', '/');
+      await start();
+    },
+    askName && field('auth:username', { placeholder: 'Player name', required: true, autocomplete: 'username', ariaLabel: 'Player name' }),
+    url === '/setup' && field('auth:code', { placeholder: 'Setup code', required: true, type: 'password', ariaLabel: 'Setup code' }),
+    field('auth:password', { placeholder: 'Password', type: 'password', required: true, minLength: newPassword ? 8 : 0, autocomplete: newPassword ? 'new-password' : 'current-password', ariaLabel: 'Password' }),
+    submitButton('Press start'))));
+}
+
+async function authScreen() {
+  const token = new URLSearchParams(location.hash.slice(1)).get('invite');
+  if (token) {
+    try {
+      const { resetFor } = await api('POST', '/invite/check', { token });
+      return authCard(resetFor ? `New password for ${resetFor}` : "You're invited!", '/invite/accept', { token }, { askName: !resetFor, newPassword: true });
+    } catch (err) { showError(err); }
+  }
+  const { needsSetup } = await api('GET', '/status');
+  if (needsSetup) return authCard('Create the admin', '/setup', {}, { newPassword: true });
+  authCard('Members only', '/login', {});
+}
+
+window.addEventListener('hashchange', () => location.reload());
+act(start);
