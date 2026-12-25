@@ -65,8 +65,8 @@ test('invite-only club flow', { skip: !url && 'set TEST_DATABASE_URL' }, async (
   assert.ok(doom.ended_on);
   assert.equal((await friend('POST', '/api/games', { title: 'Old', ended_on: '2024-02-31' })).status, 400);
 
-  assert.equal((await friend('PUT', `/api/games/${quake.id}/rating`, { score: 11 })).status, 400);
-  await friend('PUT', `/api/games/${quake.id}/rating`, { score: 8, hours: '2.5' });
+  assert.equal((await friend('PUT', `/api/games/${quake.id}/rating`, { score: 6 })).status, 400);
+  await friend('PUT', `/api/games/${quake.id}/rating`, { score: 4, hours: '2.5' });
   await admin('POST', `/api/games/${quake.id}/notes`, { body: 'gg' });
   board = (await friend('GET', '/api/board')).body;
   assert.equal(board.ratings[0].hours, 2.5);
@@ -106,4 +106,19 @@ test('game source maps results, reuses the token and cannot be broken out of', a
   await source.get(1);
   assert.match(calls.at(-1).body, /^where id = 1;/);
   assert.equal(calls.filter((c) => c.url.includes('twitch')).length, 1);
+});
+
+test('old 1-10 ratings are converted once', { skip: !url && 'set TEST_DATABASE_URL' }, async () => {
+  const old = await openDb(url);
+  await old.query(`
+    DROP TABLE notes, ratings, games, sessions, invites, members;
+    CREATE TABLE ratings (game_id INT, member_id INT, score INT CHECK (score BETWEEN 1 AND 10), hours NUMERIC);
+    INSERT INTO ratings (member_id, score) VALUES (1, 1), (2, 7), (3, 10), (4, NULL);
+  `);
+  await (await openDb(url)).end();
+  await (await openDb(url)).end(); // a restart must not halve them again
+  const { rows } = await old.query('SELECT score, score_out_of_10 AS was FROM ratings ORDER BY member_id');
+  assert.deepEqual(rows.map((r) => [r.was, r.score]), [[1, 1], [7, 4], [10, 5], [null, null]]);
+  await old.query('DROP TABLE notes, ratings, games, sessions, invites, members');
+  await old.end();
 });

@@ -271,11 +271,11 @@ export function createApp(db, { setupCode, gameSource } = {}) {
     const gameId = id(req.params.id);
     const score = req.body.score ? Number(req.body.score) : null;
     const hours = req.body.hours === '' || req.body.hours == null ? null : Number(req.body.hours);
-    if (score !== null && !(Number.isInteger(score) && score >= 1 && score <= 10)) fail(400, 'Score: 1-10.');
+    if (score !== null && !(Number.isInteger(score) && score >= 1 && score <= 5)) fail(400, 'Score: 1-5.');
     if (hours !== null && !(hours >= 0 && hours <= 100_000)) fail(400, 'Hours: 0-100000.');
     await requireGame(gameId);
     await db.query(
-      `INSERT INTO ratings VALUES ($1, $2, $3, $4)
+      `INSERT INTO ratings (game_id, member_id, score, hours) VALUES ($1, $2, $3, $4)
        ON CONFLICT (game_id, member_id) DO UPDATE SET score = $3, hours = $4`,
       [gameId, req.member.id, score, hours],
     );

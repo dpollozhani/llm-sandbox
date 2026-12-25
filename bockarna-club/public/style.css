@@ -63,3 +63,13 @@ button.match { display: flex; align-items: center; gap: .6rem; width: 100%; marg
 button.match:hover, button.match:hover .meta { color: var(--bg); }
 button.match img { width: 36px; }
 .edit, section > .edit { margin: 1rem 0; }
+.scores { list-style: none; padding: 0; margin: 0; }
+.scores li { display: flex; align-items: center; gap: .8rem; }
+.scores .cover { width: 45px; min-width: 45px; height: 60px; object-fit: cover; margin: 0; }
+.scores .title { flex: 1; }
+.tip { position: relative; }
+.tip summary { cursor: pointer; list-style: none; white-space: nowrap; font-size: .8rem; }
+.spread { position: absolute; right: 0; top: 2rem; z-index: 2; display: flex; align-items: flex-end; gap: .4rem; padding: .6rem .8rem; background: var(--bg); border: 2px solid var(--yellow); border-radius: 6px; }
+.spread div { display: flex; flex-direction: column; align-items: center; width: 1.4rem; line-height: 1.2; }
+.spread i { width: 100%; background: var(--yellow); border-radius: 2px 2px 0 0; }
+nav a[aria-current] { color: var(--pink); }

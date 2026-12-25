@@ -72,14 +72,14 @@ function gameDetails(game) {
   const mine = ratings.find((r) => r.member_id === board.me.id);
   const score = field(`g${game.id}:score`, {}, 'select',
     h('option', { value: '', textContent: '-' }),
-    Array.from({ length: 10 }, (_, i) => h('option', { value: String(i + 1), textContent: String(i + 1) })));
+    Array.from({ length: 5 }, (_, i) => h('option', { value: String(i + 1), textContent: String(i + 1) })));
   const hours = field(`g${game.id}:hours`, { type: 'number', min: 0, max: 100000, step: 0.1, size: 6 });
   if (!drafts.has(`g${game.id}:score`)) score.value = mine?.score ?? '';
   if (!drafts.has(`g${game.id}:hours`)) hours.value = mine?.hours ?? '';
 
   return [
-    h('p', {}, 'Club score: ', h('span', { className: 'score', textContent: `${average(game.id)}/10` })),
-    h('p', { className: 'meta' }, ratings.map((r) => `${name(r.member_id)}: ${r.score ?? '-'}/10${r.hours != null ? ` (${r.hours}h)` : ''}`).join('  |  ') || 'No ratings yet.'),
+    h('p', {}, 'Club score: ', h('span', { className: 'score', textContent: `${average(game.id)}/5` })),
+    h('p', { className: 'meta' }, ratings.map((r) => `${name(r.member_id)}: ${r.score ?? '-'}/5${r.hours != null ? ` (${r.hours}h)` : ''}`).join('  |  ') || 'No ratings yet.'),
     form({}, (v) => api('PUT', `/games/${game.id}/rating`, v),
       h('label', {}, 'My score ', score), h('label', {}, 'Hours ', hours), submitButton('Save')),
     h('ul', {}, board.notes.filter((n) => n.game_id === game.id).map((n) => h('li', {},
@@ -216,6 +216,39 @@ function logSection(games) {
       submitButton('Add to log'), matchList('old')));
 }
 
+// Five bars, one per score, showing how many members gave it.
+function spread(scores) {
+  const counts = [1, 2, 3, 4, 5].map((s) => scores.filter((x) => x === s).length);
+  const max = Math.max(...counts);
+  return h('div', { className: 'spread' }, counts.map((n, i) => {
+    const bar = h('i');
+    bar.style.height = `${(n / max) * 4}rem`;
+    return h('div', { title: `${n} × ${i + 1}/5` }, h('span', { textContent: n || '' }), bar, h('span', { className: 'meta', textContent: i + 1 }));
+  }));
+}
+
+function scoreboardSection() {
+  const rows = board.games.map((game) => {
+    const scores = board.ratings.filter((r) => r.game_id === game.id && r.score).map((r) => r.score);
+    return { game, scores, avg: scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : 0 };
+  }).sort((a, b) => b.avg - a.avg || b.scores.length - a.scores.length || a.game.title.localeCompare(b.game.title));
+
+  return h('section', {},
+    h('h2', { textContent: 'Scoreboard' }),
+    !rows.length && h('p', { textContent: 'No games yet.' }),
+    h('ol', { className: 'scores' }, rows.map(({ game, scores }) => {
+      const key = `score${game.id}`;
+      const tip = scores.length && h('details', { className: 'tip', open: open.has(key) },
+        h('summary', { className: 'score', textContent: `★ ${average(game.id)}`, title: 'Show score spread' }),
+        spread(scores));
+      if (tip) {
+        tip.addEventListener('toggle', () => (tip.open ? open.add(key) : open.delete(key)));
+      }
+      return h('li', {}, cover(game) || h('span', { className: 'cover' }), h('span', { className: 'title', textContent: game.title }),
+        tip || h('span', { className: 'meta', textContent: 'unrated' }));
+    })));
+}
+
 async function showLink(url, label) {
   const { token } = await api('POST', url);
   inviteLink = { label, url: `${location.origin}/#invite=${token}` };
@@ -242,9 +275,12 @@ function membersSection() {
 function render() {
   const focused = document.activeElement?.dataset?.key;
   const current = board.games.find((g) => g.is_current);
-  nav.replaceChildren(h('span', { className: 'meta', textContent: `Player: ${board.me.username} ` }),
+  const scoreboard = location.hash === '#scoreboard';
+  const link = (href, textContent, here) => h('a', { href, textContent, ariaCurrent: here ? 'page' : null });
+  nav.replaceChildren(link('#', 'Board', !scoreboard), ' ', link('#scoreboard', 'Scoreboard', scoreboard), ' ', h('span', { className: 'meta', textContent: `Player: ${board.me.username} ` }),
     button('Log out', async () => { await api('POST', '/logout'); location.reload(); }, 'small'));
-  main.replaceChildren(currentSection(current), logSection(board.games.filter((g) => !g.is_current)), membersSection(),
+  main.replaceChildren(...(scoreboard ? [scoreboardSection()]
+    : [currentSection(current), logSection(board.games.filter((g) => !g.is_current)), membersSection()]),
     h('footer', { className: 'meta' }, 'Cover art from ', h('a', { href: 'https://www.igdb.com', textContent: 'IGDB', target: '_blank', rel: 'noopener' })));
   if (focused) main.querySelector(`[data-key="${focused}"]`)?.focus();
 }
@@ -298,5 +334,8 @@ async function authScreen() {
   authCard('Members only', '/login', {});
 }
 
-window.addEventListener('hashchange', () => location.reload());
+window.addEventListener('hashchange', () => {
+  if (location.hash.startsWith('#invite=')) location.reload();
+  else if (board) render();
+});
 act(start);

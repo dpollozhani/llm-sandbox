@@ -35,7 +35,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS one_current_game ON games (is_current) WHERE i
 CREATE TABLE IF NOT EXISTS ratings (
   game_id INT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
   member_id INT NOT NULL REFERENCES members(id),
-  score INT CHECK (score BETWEEN 1 AND 10),
+  score INT CHECK (score BETWEEN 1 AND 5),
   hours NUMERIC(7,1) CHECK (hours >= 0),
   PRIMARY KEY (game_id, member_id)
 );
@@ -46,6 +46,16 @@ CREATE TABLE IF NOT EXISTS notes (
   body TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Moves ratings from the old 1-10 scale to 1-5, rounding halves up. Runs once; the originals are kept.
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'ratings'::regclass
+             AND conname = 'ratings_score_check' AND pg_get_constraintdef(oid) LIKE '%10%') THEN
+    ALTER TABLE ratings DROP CONSTRAINT ratings_score_check;
+    ALTER TABLE ratings ADD COLUMN score_out_of_10 INT;
+    UPDATE ratings SET score_out_of_10 = score, score = (score + 1) / 2;
+    ALTER TABLE ratings ADD CONSTRAINT ratings_score_check CHECK (score BETWEEN 1 AND 5);
+  END IF;
+END $$;
 `;
 
 export async function openDb(connectionString) {
