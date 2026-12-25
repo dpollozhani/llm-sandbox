@@ -139,10 +139,11 @@ function logSection(games) {
       submitButton('Add to log')));
 }
 
-async function showLink(url) {
+async function showLink(url, label) {
   const { token } = await api('POST', url);
-  inviteLink = `${location.origin}/#invite=${token}`;
+  inviteLink = { label, url: `${location.origin}/#invite=${token}` };
   render();
+  main.querySelector('#link').focus(); // scrolls to the link and selects it
 }
 
 function membersSection() {
@@ -150,15 +151,15 @@ function membersSection() {
     h('h2', { textContent: 'Members' }),
     h('ul', {}, board.members.map((m) => h('li', { className: 'row' },
       `${m.username}${m.is_admin ? ' (admin)' : ''}${m.active ? '' : ' (removed)'}`,
-      board.me.is_admin && m.active && button('Password link', () => showLink(`/members/${m.id}/reset`), 'small'),
+      board.me.is_admin && m.active && button('Password link', () => showLink(`/members/${m.id}/reset`, `Password reset link for ${m.username}`), 'small'),
       board.me.is_admin && m.id !== board.me.id && button(m.active ? 'Remove' : 'Restore', async () => {
         if (m.active && !confirm(`Remove ${m.username} from the club?`)) return;
         await api('PUT', `/members/${m.id}`, { active: !m.active });
         await refresh();
       }, 'small')))),
-    board.me.is_admin && button('Create invite link', () => showLink('/invites')),
-    inviteLink && h('p', {}, 'Send this link (works once, for 7 days):',
-      h('input', { readOnly: true, value: inviteLink, size: 60, onfocus: (e) => e.target.select(), ariaLabel: 'Invite link' })));
+    board.me.is_admin && button('Create invite link', () => showLink('/invites', 'Invite link')),
+    inviteLink && h('p', {}, `${inviteLink.label} (works once, for 7 days):`,
+      h('input', { id: 'link', readOnly: true, value: inviteLink.url, size: 60, onfocus: (e) => e.target.select(), ariaLabel: 'Invite link' })));
 }
 
 function render() {
