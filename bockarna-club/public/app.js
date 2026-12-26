@@ -288,13 +288,18 @@ async function disablePush() {
   render();
 }
 
-function notificationSection() {
-  return board.pushKey && h('section', {},
-    h('h2', { textContent: 'Notifications' }),
-    pushSupported ? [
-      h('p', { textContent: subscription ? 'On for this device.' : 'Off for this device.' }),
-      subscription ? button('Turn off', disablePush) : button('Turn on', enablePush),
-    ] : h('p', { textContent: 'On iPhone (iOS 16.4 or later): Share > Add to Home Screen, then open the app from there.' }));
+// A bell in the header: crossed out while notifications are off for this device.
+function bell() {
+  if (!board.pushKey) return null;
+  const label = subscription ? 'Turn notifications off' : 'Turn notifications on';
+  const el = button(subscription ? '🔔' : '🔕', () => {
+    if (subscription) return disablePush();
+    if (pushSupported) return enablePush();
+    throw new Error('For notifications on iPhone (iOS 16.4+): Share > Add to Home Screen, then open the app from there.');
+  }, 'small bell');
+  el.title = label;
+  el.ariaLabel = label;
+  return el;
 }
 
 function membersSection() {
@@ -319,9 +324,9 @@ function render() {
   const scoreboard = location.hash === '#scoreboard';
   const link = (href, textContent, here) => h('a', { href, textContent, ariaCurrent: here ? 'page' : null });
   nav.replaceChildren(link('#', 'Board', !scoreboard), ' ', link('#scoreboard', 'Scoreboard', scoreboard), ' ', h('span', { className: 'meta', textContent: `Player: ${board.me.username} ` }),
-    button('Log out', async () => { await disablePush(); await api('POST', '/logout'); location.reload(); }, 'small'));
+    bell() ?? '', ' ', button('Log out', async () => { await disablePush(); await api('POST', '/logout'); location.reload(); }, 'small'));
   main.replaceChildren(...(scoreboard ? [scoreboardSection()]
-    : [currentSection(current), logSection(board.games.filter((g) => !g.is_current)), notificationSection(), membersSection()].filter(Boolean)),
+    : [currentSection(current), logSection(board.games.filter((g) => !g.is_current)), membersSection()]),
     h('footer', { className: 'meta' }, 'Cover art from ', h('a', { href: 'https://www.igdb.com', textContent: 'IGDB', target: '_blank', rel: 'noopener' })));
   if (focused) main.querySelector(`[data-key="${focused}"]`)?.focus();
 }

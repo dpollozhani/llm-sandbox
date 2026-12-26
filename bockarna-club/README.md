@@ -18,10 +18,10 @@ Run one instance only: live updates are held in memory.
 ## Notifications
 
 Members are notified when a game is added, finished or switched, and when someone rates or writes a
-note on the current game. Each device turns them on under **Notifications**. No setup is needed.
+note on the current game. Each device turns them on with the bell in the header. No setup is needed.
 
 On iPhone (iOS 16.4+), first use **Share > Add to Home Screen**, open the app from there, sign in
-and tap **Turn on**.
+and tap the bell.
 
 ## Cover art
 
