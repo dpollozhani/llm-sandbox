@@ -73,5 +73,7 @@ button.match img { width: 36px; }
 .spread div { display: flex; flex-direction: column; align-items: center; width: 1.4rem; line-height: 1.2; }
 .spread i { width: 100%; background: var(--yellow); border-radius: 2px 2px 0 0; }
 button.bell { font-size: .9rem; }
+/* The app does its own drag-to-refresh (pull.js); this turns off the built-in one on Android. */
+@media (display-mode: standalone) { html, body { overscroll-behavior-y: contain; } }
 .pull { position: fixed; top: .5rem; left: 50%; transform: translateX(-50%); z-index: 3; white-space: nowrap; padding: .3rem .9rem; background: var(--bg); color: var(--yellow); border: 2px solid var(--yellow); border-radius: 2rem; }
 nav a[aria-current] { color: var(--pink); }
