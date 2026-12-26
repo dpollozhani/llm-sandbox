@@ -15,6 +15,14 @@ Invite-only game tracker: one current game to rate and discuss, plus a log of pl
 The free web service sleeps after 15 idle minutes, so the next visit takes up to a minute.
 Run one instance only: live updates are held in memory.
 
+## Notifications
+
+Members are notified when a game is added, finished or switched, and when someone rates or writes a
+note on the current game. Each device turns them on under **Notifications**. No setup is needed.
+
+On iPhone (iOS 16.4+), first use **Share > Add to Home Screen**, open the app from there, sign in
+and tap **Turn on**.
+
 ## Cover art
 
 1. At https://dev.twitch.tv/console/apps register an app (needs two-factor login): redirect URL

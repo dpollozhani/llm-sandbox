@@ -5,6 +5,7 @@ import {
   SESSION_DAYS, hashPassword, verifyPassword, sameSecret, newToken, sha256,
   readSession, setSession, rateLimit,
 } from './auth.js';
+import { isPushEndpoint } from './push.js';
 
 const path = (p) => fileURLToPath(new URL(p, import.meta.url));
 
@@ -41,11 +42,38 @@ function password(value) {
   return value;
 }
 
-export function createApp(db, { setupCode, gameSource } = {}) {
+export function createApp(db, { setupCode, gameSource, push } = {}) {
   const app = express();
   const listeners = new Map(); // response -> member id
   const changed = () => { for (const res of listeners.keys()) res.write('data: changed\n\n'); };
   const disconnect = (memberId) => { for (const [res, mid] of listeners) if (mid === memberId) res.end(); };
+
+  // Tells everyone but the one who did it. Runs in the background: the action never waits for it.
+  const notify = async (actor, body) => {
+    if (!push) return;
+    try {
+      const { rows } = await db.query(
+        `SELECT s.* FROM subscriptions s JOIN members m ON m.id = s.member_id
+         WHERE m.active AND m.id <> $1`,
+        [actor.id],
+      );
+      await Promise.all(rows.map(async ({ endpoint, p256dh, auth }) => {
+        try {
+          await push.send({ endpoint, keys: { p256dh, auth } }, { title: 'Bockarna Snuse', body });
+        } catch (err) {
+          // Gone: the app was removed or notifications were revoked.
+          if (err.statusCode === 404 || err.statusCode === 410) {
+            await db.query('DELETE FROM subscriptions WHERE endpoint = $1', [endpoint]);
+          } else {
+            console.error('push failed:', err.statusCode ?? err.message);
+          }
+        }
+      }));
+    } catch (err) {
+      console.error('push failed:', err.message);
+    }
+  };
+  const forgetDevices = (memberId) => db.query('DELETE FROM subscriptions WHERE member_id = $1', [memberId]);
 
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
@@ -135,6 +163,7 @@ export function createApp(db, { setupCode, gameSource } = {}) {
         const hash = await hashPassword(password(req.body.password));
         await tx.query('UPDATE members SET password_hash = $1 WHERE id = $2', [hash, invite.member_id]);
         await tx.query('DELETE FROM sessions WHERE member_id = $1', [invite.member_id]);
+        await tx.query('DELETE FROM subscriptions WHERE member_id = $1', [invite.member_id]);
         return invite.member_id;
       }
       const { username, password: pw } = credentials(req.body);
@@ -188,7 +217,7 @@ export function createApp(db, { setupCode, gameSource } = {}) {
       db.query('SELECT id, game_id, member_id, body, created_at FROM notes ORDER BY id DESC'),
       db.query('SELECT id, username, is_admin, active FROM members ORDER BY username'),
     ]);
-    res.json({ me: req.member, games: games.rows, ratings: ratings.rows, notes: notes.rows, members: members.rows });
+    res.json({ pushKey: push?.publicKey, me: req.member, games: games.rows, ratings: ratings.rows, notes: notes.rows, members: members.rows });
   });
 
   const askSource = async (ask) => {
@@ -227,6 +256,26 @@ export function createApp(db, { setupCode, gameSource } = {}) {
     res.json({ ok: true });
   });
 
+  api.post('/subscription', async (req, res) => {
+    const { endpoint, keys } = req.body;
+    const key = (v) => typeof v === 'string' && /^[\w+/=-]{10,200}$/.test(v);
+    if (!isPushEndpoint(endpoint) || endpoint.length > 1000 || !key(keys?.p256dh) || !key(keys?.auth)) {
+      fail(400, 'Unsupported push subscription.');
+    }
+    await db.query(
+      `INSERT INTO subscriptions VALUES ($1, $2, $3, $4)
+       ON CONFLICT (endpoint) DO UPDATE SET member_id = $2, p256dh = $3, auth = $4`,
+      [endpoint, req.member.id, keys.p256dh, keys.auth],
+    );
+    res.json({ ok: true });
+  });
+
+  api.delete('/subscription', async (req, res) => {
+    await db.query('DELETE FROM subscriptions WHERE endpoint = $1 AND member_id = $2',
+      [String(req.body.endpoint), req.member.id]);
+    res.json({ ok: true });
+  });
+
   // Adds a game, either as the new current one (the old one moves to the log) or straight to the log.
   api.post('/games', async (req, res) => {
     const platform = text(req.body.platform, 'Platform', 40, false);
@@ -234,26 +283,34 @@ export function createApp(db, { setupCode, gameSource } = {}) {
     const started = date(req.body.started_on, 'Start date');
     const ended = current ? null : date(req.body.ended_on, 'End date');
     const game = await chosenGame(req.body);
-    await transaction(db, async (tx) => {
+    const previous = await transaction(db, async (tx) => {
       await tx.query('LOCK TABLE games IN EXCLUSIVE MODE');
-      if (current) await tx.query('UPDATE games SET is_current = false, ended_on = CURRENT_DATE WHERE is_current');
+      const old = current ? (await tx.query(
+        'UPDATE games SET is_current = false, ended_on = CURRENT_DATE WHERE is_current RETURNING title',
+      )).rows[0]?.title : null;
       await tx.query(
         `INSERT INTO games (title, platform, is_current, started_on, ended_on, cover_url, igdb_id)
          VALUES ($1, $2, $3, COALESCE($4::date, CASE WHEN $3 THEN CURRENT_DATE END), $5, $6, $7)`,
         [game.title, platform, current, started, ended, game.cover_url, game.igdb_id],
       );
+      return old;
     });
     changed();
+    const { username } = req.member;
+    notify(req.member, !current ? `${username} added ${game.title} to the log`
+      : previous ? `${username} switched the game: ${previous} → ${game.title}`
+        : `${username} set the current game: ${game.title}`);
     res.json({ ok: true });
   });
 
   api.post('/games/:id/finish', async (req, res) => {
-    const { rowCount } = await db.query(
-      'UPDATE games SET is_current = false, ended_on = CURRENT_DATE WHERE id = $1 AND is_current',
+    const { rows, rowCount } = await db.query(
+      'UPDATE games SET is_current = false, ended_on = CURRENT_DATE WHERE id = $1 AND is_current RETURNING title',
       [id(req.params.id)],
     );
     if (!rowCount) fail(409, 'That is no longer the current game.');
     changed();
+    notify(req.member, `${req.member.username} finished ${rows[0].title}`);
     res.json({ ok: true });
   });
 
@@ -264,7 +321,8 @@ export function createApp(db, { setupCode, gameSource } = {}) {
   });
 
   const requireGame = async (gameId) => {
-    if (!(await db.query('SELECT 1 FROM games WHERE id = $1', [gameId])).rowCount) fail(404, 'No such game.');
+    const { rows } = await db.query('SELECT title, is_current FROM games WHERE id = $1', [gameId]);
+    return rows[0] ?? fail(404, 'No such game.');
   };
 
   api.put('/games/:id/rating', async (req, res) => {
@@ -273,22 +331,32 @@ export function createApp(db, { setupCode, gameSource } = {}) {
     const hours = req.body.hours === '' || req.body.hours == null ? null : Number(req.body.hours);
     if (score !== null && !(Number.isInteger(score) && score >= 1 && score <= 5)) fail(400, 'Score: 1-5.');
     if (hours !== null && !(hours >= 0 && hours <= 100_000)) fail(400, 'Hours: 0-100000.');
-    await requireGame(gameId);
+    const game = await requireGame(gameId);
+    const before = (await db.query('SELECT score FROM ratings WHERE game_id = $1 AND member_id = $2',
+      [gameId, req.member.id])).rows[0]?.score;
     await db.query(
       `INSERT INTO ratings (game_id, member_id, score, hours) VALUES ($1, $2, $3, $4)
        ON CONFLICT (game_id, member_id) DO UPDATE SET score = $3, hours = $4`,
       [gameId, req.member.id, score, hours],
     );
     changed();
+    // Saving hours alone, or the same score again, is not news.
+    if (game.is_current && score !== null && score !== before) {
+      notify(req.member, `${req.member.username} rated ${game.title} ${score}/5`);
+    }
     res.json({ ok: true });
   });
 
   api.post('/games/:id/notes', async (req, res) => {
     const gameId = id(req.params.id);
     const body = text(req.body.body, 'Note', 2000);
-    await requireGame(gameId);
+    const game = await requireGame(gameId);
     await db.query('INSERT INTO notes (game_id, member_id, body) VALUES ($1, $2, $3)', [gameId, req.member.id, body]);
     changed();
+    if (game.is_current) {
+      const preview = body.length > 120 ? `${body.slice(0, 119)}…` : body;
+      notify(req.member, `${req.member.username} on ${game.title}: ${preview}`);
+    }
     res.json({ ok: true });
   });
 
@@ -325,6 +393,7 @@ export function createApp(db, { setupCode, gameSource } = {}) {
     if (!active) {
       await db.query('DELETE FROM sessions WHERE member_id = $1', [memberId]);
       await db.query('DELETE FROM invites WHERE member_id = $1', [memberId]);
+      await forgetDevices(memberId);
       disconnect(memberId);
     }
     changed();

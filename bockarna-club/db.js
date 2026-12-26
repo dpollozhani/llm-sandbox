@@ -21,6 +21,13 @@ CREATE TABLE IF NOT EXISTS sessions (
   member_id INT NOT NULL REFERENCES members(id),
   expires_at TIMESTAMPTZ NOT NULL
 );
+CREATE TABLE IF NOT EXISTS vapid (id INT PRIMARY KEY, keys TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS subscriptions (
+  endpoint TEXT PRIMARY KEY,  -- one per browser or installed app
+  member_id INT NOT NULL REFERENCES members(id),
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS games (
   id SERIAL PRIMARY KEY,
   title TEXT NOT NULL,

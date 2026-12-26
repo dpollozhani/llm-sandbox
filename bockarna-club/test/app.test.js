@@ -3,20 +3,23 @@ import assert from 'node:assert/strict';
 import { openDb } from '../db.js';
 import { createApp } from '../app.js';
 import { createGameSource } from '../covers.js';
+import { createPush, isPushEndpoint } from '../push.js';
 
 // Needs an empty, disposable database: the tables are dropped first.
 const url = process.env.TEST_DATABASE_URL;
 let db, server, base;
+const sent = [];
 
 before(async () => {
   if (!url) return;
   const clean = await openDb(url);
-  await clean.query('DROP TABLE IF EXISTS notes, ratings, games, sessions, invites, members');
+  await clean.query('DROP TABLE IF EXISTS subscriptions, vapid, notes, ratings, games, sessions, invites, members');
   await clean.end();
   db = await openDb(url);
   const doom = { id: 7, name: 'DOOM', year: 1993, platforms: ['PC'], cover_url: 'https://images.igdb.com/d.jpg' };
   const gameSource = { search: async () => [doom], get: async (i) => (i === doom.id ? doom : null) };
-  server = createApp(db, { setupCode: 'secret-code', gameSource }).listen(0);
+  const push = { publicKey: 'key', send: async (to, message) => { sent.push([to.endpoint, message.body]); } };
+  server = createApp(db, { setupCode: 'secret-code', gameSource, push }).listen(0);
   base = `http://localhost:${server.address().port}`;
 });
 
@@ -56,6 +59,10 @@ test('invite-only club flow', { skip: !url && 'set TEST_DATABASE_URL' }, async (
   assert.equal((await stranger('POST', '/api/invite/accept', { token, username: 'sneak', password: pw })).status, 404);
   assert.equal((await friend('POST', '/api/invites')).status, 403);
 
+  const device = { endpoint: 'https://web.push.apple.com/abc', keys: { p256dh: 'p'.repeat(20), auth: 'a'.repeat(20) } };
+  assert.equal((await admin('POST', '/api/subscription', { ...device, endpoint: 'https://evil.example/x' })).status, 400);
+  assert.equal((await admin('POST', '/api/subscription', device)).status, 200);
+
   await friend('POST', '/api/games', { title: 'Doom', current: true });
   await friend('POST', '/api/games', { title: 'Quake', current: true });
   let board = (await friend('GET', '/api/board')).body;
@@ -79,6 +86,12 @@ test('invite-only club flow', { skip: !url && 'set TEST_DATABASE_URL' }, async (
   const fixed = board.games.find((g) => g.id === quake.id);
   assert.deepEqual([fixed.title, fixed.igdb_id, fixed.cover_url], ['DOOM', 7, 'https://images.igdb.com/d.jpg']);
   assert.equal(board.notes.length, 1);
+
+  // The admin hears about what the friend did, never about their own note.
+  await new Promise((r) => setTimeout(r, 200));
+  assert.deepEqual(sent.map(([, body]) => body), [
+    'pal set the current game: Doom', 'pal switched the game: Doom → Quake', 'pal rated Quake 4/5',
+  ]);
 
   const pal = board.members.find((m) => m.username === 'pal');
   const reset = (await admin('POST', `/api/members/${pal.id}/reset`)).body.token;
@@ -111,7 +124,7 @@ test('game source maps results, reuses the token and cannot be broken out of', a
 test('old 1-10 ratings are converted once', { skip: !url && 'set TEST_DATABASE_URL' }, async () => {
   const old = await openDb(url);
   await old.query(`
-    DROP TABLE notes, ratings, games, sessions, invites, members;
+    DROP TABLE subscriptions, vapid, notes, ratings, games, sessions, invites, members;
     CREATE TABLE ratings (game_id INT, member_id INT, score INT CHECK (score BETWEEN 1 AND 10), hours NUMERIC);
     INSERT INTO ratings (member_id, score) VALUES (1, 1), (2, 7), (3, 10), (4, NULL);
   `);
@@ -119,6 +132,18 @@ test('old 1-10 ratings are converted once', { skip: !url && 'set TEST_DATABASE_U
   await (await openDb(url)).end(); // a restart must not halve them again
   const { rows } = await old.query('SELECT score, score_out_of_10 AS was FROM ratings ORDER BY member_id');
   assert.deepEqual(rows.map((r) => [r.was, r.score]), [[1, 1], [7, 4], [10, 5], [null, null]]);
-  await old.query('DROP TABLE notes, ratings, games, sessions, invites, members');
+  await old.query('DROP TABLE subscriptions, vapid, notes, ratings, games, sessions, invites, members');
   await old.end();
+});
+
+test('push keys survive restarts and only real push services are accepted', { skip: !url && 'set TEST_DATABASE_URL' }, async () => {
+  const fresh = await openDb(url);
+  const first = await createPush(fresh, 'https://club.example');
+  assert.equal((await createPush(fresh, 'https://club.example')).publicKey, first.publicKey);
+  await fresh.query('DROP TABLE subscriptions, vapid, notes, ratings, games, sessions, invites, members');
+  await fresh.end();
+  assert.ok(isPushEndpoint('https://fcm.googleapis.com/fcm/send/x'));
+  for (const bad of ['http://web.push.apple.com/x', 'https://push.apple.com.evil.test/x', 'https://localhost/x', 'nonsense']) {
+    assert.equal(isPushEndpoint(bad), false, bad);
+  }
 });

@@ -7,6 +7,10 @@ const picks = new Map();  // form -> the search match the member picked
 const matches = new Map(); // form -> latest search results
 const timers = new Map();
 let board, events, inviteLink;
+let subscription; // this device's push subscription, if notifications are on
+// Missing on iOS unless the app was opened from the home screen.
+const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const worker = pushSupported ? navigator.serviceWorker.register('/sw.js') : null;
 
 // Builds DOM nodes. Strings become text nodes, so member input is never parsed as HTML.
 function h(tag, props = {}, ...children) {
@@ -256,6 +260,43 @@ async function showLink(url, label) {
   main.querySelector('#link').focus(); // scrolls to the link and selects it
 }
 
+async function loadSubscription() {
+  if (!pushSupported) return;
+  await worker;
+  const registration = await navigator.serviceWorker.ready;
+  subscription = Notification.permission === 'granted' ? await registration.pushManager.getSubscription() : null;
+  // Sent again on every start, in case the server dropped it (password reset, another member on this device).
+  if (subscription) await api('POST', '/subscription', subscription.toJSON());
+  render();
+}
+
+async function enablePush() {
+  // Must be the first thing after the tap, or iOS will not show the prompt.
+  if (await Notification.requestPermission() !== 'granted') throw new Error('Notifications are blocked in your device settings.');
+  const registration = await navigator.serviceWorker.ready;
+  const created = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: board.pushKey });
+  await api('POST', '/subscription', created.toJSON());
+  subscription = created;
+  render();
+}
+
+async function disablePush() {
+  if (!subscription) return;
+  await api('DELETE', '/subscription', { endpoint: subscription.endpoint });
+  await subscription.unsubscribe();
+  subscription = null;
+  render();
+}
+
+function notificationSection() {
+  return board.pushKey && h('section', {},
+    h('h2', { textContent: 'Notifications' }),
+    pushSupported ? [
+      h('p', { textContent: subscription ? 'On for this device.' : 'Off for this device.' }),
+      subscription ? button('Turn off', disablePush) : button('Turn on', enablePush),
+    ] : h('p', { textContent: 'On iPhone (iOS 16.4 or later): Share > Add to Home Screen, then open the app from there.' }));
+}
+
 function membersSection() {
   return h('section', {},
     h('h2', { textContent: 'Members' }),
@@ -278,9 +319,9 @@ function render() {
   const scoreboard = location.hash === '#scoreboard';
   const link = (href, textContent, here) => h('a', { href, textContent, ariaCurrent: here ? 'page' : null });
   nav.replaceChildren(link('#', 'Board', !scoreboard), ' ', link('#scoreboard', 'Scoreboard', scoreboard), ' ', h('span', { className: 'meta', textContent: `Player: ${board.me.username} ` }),
-    button('Log out', async () => { await api('POST', '/logout'); location.reload(); }, 'small'));
+    button('Log out', async () => { await disablePush(); await api('POST', '/logout'); location.reload(); }, 'small'));
   main.replaceChildren(...(scoreboard ? [scoreboardSection()]
-    : [currentSection(current), logSection(board.games.filter((g) => !g.is_current)), membersSection()]),
+    : [currentSection(current), logSection(board.games.filter((g) => !g.is_current)), notificationSection(), membersSection()].filter(Boolean)),
     h('footer', { className: 'meta' }, 'Cover art from ', h('a', { href: 'https://www.igdb.com', textContent: 'IGDB', target: '_blank', rel: 'noopener' })));
   if (focused) main.querySelector(`[data-key="${focused}"]`)?.focus();
 }
@@ -304,6 +345,7 @@ async function start() {
   events.onmessage = () => act(refresh);
   // Catches up on anything missed while disconnected.
   events.onopen = () => act(refresh);
+  await act(loadSubscription);
 }
 
 function authCard(title, url, extra, { askName = true, newPassword = false } = {}) {
