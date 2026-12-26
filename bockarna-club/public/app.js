@@ -1,3 +1,5 @@
+import { pullToRefresh } from './pull.js';
+
 const main = document.getElementById('main');
 const nav = document.getElementById('nav');
 const errorBox = document.getElementById('error');
@@ -385,4 +387,5 @@ window.addEventListener('hashchange', () => {
   if (location.hash.startsWith('#invite=')) location.reload();
   else if (board) render();
 });
+pullToRefresh(() => [...drafts.values()].some(Boolean));
 act(start);
