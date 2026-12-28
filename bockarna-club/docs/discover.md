@@ -40,14 +40,13 @@ The counterweight to Picks.
 Built from two IGDB PopScore signals, updated by IGDB every 24 hours: **page visits** and
 **Steam 24h peak players**.
 
-1. In each signal's top 200, a game earns from 1 point (first place) down to almost 0 (200th).
-   A game not in a top 200 gets 0 there.
-2. PC games score `0.6 x Steam + 0.4 x visits`. Other games score on visits alone.
+1. The top 200 of either signal are the candidates. Both figures are then looked up for each of
+   them.
+2. In each signal, a candidate earns from 1 point (highest) down to almost 0 (lowest). Games with a
+   Steam figure score `0.6 x Steam + 0.4 x visits`; games without one score on visits alone.
 3. The score is divided by the game's age in years, if older than one year. A 4-year-old game keeps
    a quarter of its score.
 4. The first 8 that pass the rules above are shown.
-
-A PC game that is not sold on Steam can therefore score at most 0.4.
 
 ## Upcoming
 

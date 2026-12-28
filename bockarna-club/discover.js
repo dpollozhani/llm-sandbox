@@ -16,8 +16,7 @@ const WILDCARDS = 4;
 const CURRENT = 8;          // games in each of the trending and upcoming lists
 const VISITS = 1;           // PopScore primitives: IGDB page visits
 const STEAM_PEAK = 5;       // and Steam 24h peak players
-const STEAM_WEIGHT = 0.6;   // for PC games; page visits make up the rest
-const PC = 6;
+const STEAM_WEIGHT = 0.6;   // for games with a Steam figure; page visits make up the rest
 const YEAR = 31_557_600;    // seconds
 
 // club: [{ igdb_id, title, avg }], where avg is null for an unrated game.
@@ -97,15 +96,18 @@ export async function discover(source, club, platforms, hidden = [], random = Ma
   };
   const [trending, upcoming] = await Promise.all([
     optional(async () => {
-      // A game earns up to 1 point in each ranking, by its place there.
-      const [visits, steam] = (await Promise.all([VISITS, STEAM_PEAK].map((type) => source.popular(type))))
-        .map((ids) => new Map(ids.map((id, place) => [id, 1 - place / ids.length])));
-      const ids = [...new Set([...visits.keys(), ...steam.keys()])];
+      // The top of either ranking is a candidate. Both figures are then looked up for every
+      // candidate, so that a game's Steam peak counts wherever it stands on Steam.
+      const tops = await Promise.all([VISITS, STEAM_PEAK].map((type) => source.popular(type)));
+      const ids = [...new Set(tops.flat())];
       if (!ids.length) return [];
-      // Steam only says something about PC games; the others are judged on page visits alone.
-      // Divided by age in years, so that long-running hits do not fill the list.
+      // A game earns up to 1 point per figure, by its place among the candidates.
+      const [visits, steam] = (await Promise.all([VISITS, STEAM_PEAK].map((type) => source.popularity(type, ids))))
+        .map((ranked) => new Map(ranked.map((id, place) => [id, 1 - place / ranked.length])));
+      // Without a Steam figure, page visits decide alone. Divided by age in years, so that
+      // long-running hits do not fill the list.
       const score = (g) => {
-        const weight = g.platform_ids.includes(PC) ? STEAM_WEIGHT : 0;
+        const weight = steam.has(g.id) ? STEAM_WEIGHT : 0;
         const points = weight * (steam.get(g.id) ?? 0) + (1 - weight) * (visits.get(g.id) ?? 0);
         return points / Math.max(1, g.release ? (now / 1000 - g.release) / YEAR : 1);
       };
