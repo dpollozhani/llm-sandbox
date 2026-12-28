@@ -20,7 +20,7 @@ export async function discover(source, club, platforms, hidden = [], random = Ma
   const known = club.length ? await source.related([...played]) : [];
   const blocked = new Set(hidden);
   const wanted = (game) => !played.has(game.id) && !blocked.has(game.id)
-    && (!platforms.length || game.platform_ids.some((p) => platforms.includes(p)));
+    && platforms.every((p) => game.platform_ids.includes(p));
 
   // Each liked game gives its weight to every game IGDB calls similar to it.
   const scores = new Map();

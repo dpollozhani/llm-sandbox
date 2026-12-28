@@ -54,7 +54,7 @@ export function createGameSource({ clientId, clientSecret, fetch = globalThis.fe
     cache.set(body, { games, until: Date.now() + 3_600_000 });
     return games;
   };
-  const on = (platforms) => (platforms.length ? ` & platforms = ${list(platforms)}` : '');
+  const on = (platforms) => (platforms.length ? ` & platforms = [${platforms.map(Number).join(',')}]` : ''); // [] means all of them
 
   return {
     search: (title) => query(`search "${title.replace(/["\\]/g, ' ')}"; ${FIELDS} limit 8;`),

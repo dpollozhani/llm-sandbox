@@ -335,7 +335,7 @@ function discoverSections() {
       el.ariaPressed = String(chosen.includes(pid));
       return el;
     })),
-    h('p', { className: 'meta', textContent: chosen.length ? 'Showing games on any of the marked platforms.' : 'Nothing marked: all platforms.' }));
+    h('p', { className: 'meta', textContent: chosen.length ? 'Showing games available on all marked platforms.' : 'Nothing marked: all platforms.' }));
 
   if (loading) return [filter, h('section', {}, h('p', { textContent: 'Loading...' }))];
   if (!data?.enabled) return [filter, h('section', {}, h('p', { textContent: 'Recommendations are not available.' }))];

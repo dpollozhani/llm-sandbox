@@ -27,6 +27,10 @@ test('picks add up weights; wildcards avoid familiar genres and the platform fil
   assert.deepEqual(current.trending.map((g) => g.id), [32, 30]);
   assert.equal(current.upcoming, null);
 
+  // Every marked platform is required, not just one of them.
+  const both = await discover(source, club, [6, 48], [], () => 0);
+  assert.deepEqual([both.picks, both.wildcards, both.trending], [[], [], []]);
+
   const without = await discover(source, club, [6], [11, 21], () => 0);
   assert.deepEqual(without.picks.map((g) => g.id), [10]);
   assert.deepEqual(without.wildcards.map((g) => g.id), [22, 23]);

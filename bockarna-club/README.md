@@ -18,7 +18,7 @@ Run one instance only: live updates are held in memory.
 ## Discover
 
 All lists leave out games the club already has or has marked **Don't recommend** (undo under
-**Hidden games**), honour the platform filter and use only games matched
+**Hidden games**), honour the platform filter (a game must be on every marked platform) and use only games matched
 to IGDB.
 
 **Picks.** A game counts as liked when its average score is at least 3.5, or nobody has scored it yet.
