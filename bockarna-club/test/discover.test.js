@@ -35,3 +35,23 @@ test('picks add up weights; wildcards avoid familiar genres and the platform fil
   assert.deepEqual(without.picks.map((g) => g.id), [10]);
   assert.deepEqual(without.wildcards.map((g) => g.id), [22, 23]);
 });
+
+test('picks walk further only while too few, at most three levels', async () => {
+  const similar = { 1: [2], 2: [3], 3: [4], 4: [5] }; // a chain: 1 is the club's game
+  const asked = [];
+  const source = {
+    related: async (ids) => ids.map((id) => ({ id, similar: similar[id] ?? [], genres: [] })),
+    byIds: async (ids) => { asked.push(ids); return ids.map((id) => game(id, 1)); },
+    acclaimed: async () => [],
+    trending: async () => [],
+    upcoming: async () => [],
+  };
+  const club = [{ igdb_id: 1, title: 'A', avg: 5 }];
+  const { picks } = await discover(source, club, []);
+  assert.deepEqual(picks.map((g) => [g.id, g.because]), [[2, ['A']], [3, ['A']], [4, ['A']]]);
+
+  similar[1] = [10, 11, 12, 13, 14, 15, 16, 17];
+  asked.length = 0;
+  assert.equal((await discover(source, club, [])).picks.length, 8);
+  assert.equal(asked.filter((ids) => ids.length).length, 1); // full after level 1
+});

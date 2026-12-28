@@ -23,7 +23,9 @@ to IGDB.
 
 **Picks.** A game counts as liked when its average score is at least 3.5, or nobody has scored it yet.
 It gives `average - 2.5` points (0.5 if unscored) to each game IGDB lists as similar to it. The 8 with
-the most points are shown; ties go to the higher IGDB rating.
+the most points are shown; ties go to the higher IGDB rating. If fewer than 8 pass the filters,
+the search continues with games similar to those candidates, at most 3 levels deep. Closer levels
+always rank first, and points are passed down.
 
 **Wildcards.** The pool is the 500 top-rated games on IGDB, among those rated 80/100 or more by at
 least 100 ratings, without editions and DLC. A genre is *familiar* if it is on 20% or more of the

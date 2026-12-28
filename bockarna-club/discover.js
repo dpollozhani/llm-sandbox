@@ -11,6 +11,7 @@ const LIKED = 3.5;          // lowest average score that counts as liked
 const UNRATED_WEIGHT = 0.5; // the club chose it, but nobody has scored it
 const FREQUENT = 0.2;       // a genre on this share of club games is familiar
 const PICKS = 8;
+const MAX_DEPTH = 3;        // how far picks may walk along "similar games"
 const WILDCARDS = 4;
 const CURRENT = 8;          // games in each of the trending and upcoming lists
 
@@ -22,24 +23,43 @@ export async function discover(source, club, platforms, hidden = [], random = Ma
   const wanted = (game) => !played.has(game.id) && !blocked.has(game.id)
     && platforms.every((p) => game.platform_ids.includes(p));
 
-  // Each liked game gives its weight to every game IGDB calls similar to it.
-  const scores = new Map();
+  // Level 1: each liked game gives its weight to every game IGDB calls similar to it.
+  let level = new Map();
+  const give = (id, score, because) => {
+    const entry = level.get(id) ?? { score: 0, because: new Set() };
+    entry.score += score;
+    for (const title of because) entry.because.add(title);
+    level.set(id, entry);
+  };
   for (const seed of club) {
     if (seed.avg !== null && seed.avg < LIKED) continue;
     const weight = seed.avg === null ? UNRATED_WEIGHT : seed.avg - 2.5; // 3.5 gives 1, 5 gives 2.5
     for (const id of known.find((g) => g.id === seed.igdb_id)?.similar ?? []) {
-      const entry = scores.get(id) ?? { score: 0, because: [] };
-      entry.score += weight;
-      entry.because.push(seed.title);
-      scores.set(id, entry);
+      if (!played.has(id)) give(id, weight, [seed.title]);
     }
   }
-  const candidates = [...scores.keys()].filter((id) => !played.has(id));
-  const found = candidates.length ? await source.byIds(candidates, platforms) : [];
-  const picks = found.filter(wanted)
-    .map((g) => ({ ...g, ...scores.get(g.id) }))
-    .sort((a, b) => b.score - a.score || b.rating - a.rating)
-    .slice(0, PICKS);
+
+  // While picks are missing, walk on to the games similar to the previous level's.
+  const picks = [];
+  const visited = new Set(played);
+  for (let depth = 1; level.size; depth++) {
+    const ids = [...level.keys()].slice(0, 500);
+    for (const id of ids) visited.add(id);
+    const found = (await source.byIds(ids, platforms)).filter(wanted)
+      .map((g) => ({ ...g, score: level.get(g.id).score, because: [...level.get(g.id).because] }))
+      .sort((a, b) => b.score - a.score || b.rating - a.rating);
+    picks.push(...found.slice(0, PICKS - picks.length)); // a closer level always ranks first
+    if (picks.length === PICKS || depth === MAX_DEPTH) break;
+
+    const parents = level;
+    level = new Map();
+    for (const game of await source.related(ids.filter((id) => !blocked.has(id)))) {
+      const parent = parents.get(game.id);
+      for (const id of game.similar) {
+        if (parent && !visited.has(id)) give(id, parent.score, parent.because);
+      }
+    }
+  }
 
   const counts = new Map();
   for (const game of known) {
