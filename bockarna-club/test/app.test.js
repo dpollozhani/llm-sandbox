@@ -13,7 +13,7 @@ const sent = [];
 before(async () => {
   if (!url) return;
   const clean = await openDb(url);
-  await clean.query('DROP TABLE IF EXISTS subscriptions, vapid, notes, ratings, games, sessions, invites, members');
+  await clean.query('DROP TABLE IF EXISTS hidden_games, subscriptions, vapid, notes, ratings, games, sessions, invites, members');
   await clean.end();
   db = await openDb(url);
   const doom = { id: 7, name: 'DOOM', year: 1993, platforms: ['PC'], cover_url: 'https://images.igdb.com/d.jpg' };
@@ -93,6 +93,12 @@ test('invite-only club flow', { skip: !url && 'set TEST_DATABASE_URL' }, async (
     'pal set the current game: Doom', 'pal switched the game: Doom → Quake', 'pal rated Quake 4/5',
   ]);
 
+  assert.equal((await friend('POST', '/api/hidden', { title: 'x' })).status, 400);
+  assert.equal((await friend('POST', '/api/hidden', { igdb_id: 7 })).status, 200);
+  assert.deepEqual((await admin('GET', '/api/board')).body.hidden, [{ igdb_id: 7, name: 'DOOM' }]);
+  await admin('DELETE', '/api/hidden/7');
+  assert.deepEqual((await admin('GET', '/api/board')).body.hidden, []);
+
   const pal = board.members.find((m) => m.username === 'pal');
   const reset = (await admin('POST', `/api/members/${pal.id}/reset`)).body.token;
   assert.equal((await stranger('POST', '/api/invite/accept', { token: reset, password: 'newpassword1' })).status, 200);
@@ -124,7 +130,7 @@ test('game source maps results, reuses the token and cannot be broken out of', a
 test('old 1-10 ratings are converted once', { skip: !url && 'set TEST_DATABASE_URL' }, async () => {
   const old = await openDb(url);
   await old.query(`
-    DROP TABLE subscriptions, vapid, notes, ratings, games, sessions, invites, members;
+    DROP TABLE hidden_games, subscriptions, vapid, notes, ratings, games, sessions, invites, members;
     CREATE TABLE ratings (game_id INT, member_id INT, score INT CHECK (score BETWEEN 1 AND 10), hours NUMERIC);
     INSERT INTO ratings (member_id, score) VALUES (1, 1), (2, 7), (3, 10), (4, NULL);
   `);
@@ -132,7 +138,7 @@ test('old 1-10 ratings are converted once', { skip: !url && 'set TEST_DATABASE_U
   await (await openDb(url)).end(); // a restart must not halve them again
   const { rows } = await old.query('SELECT score, score_out_of_10 AS was FROM ratings ORDER BY member_id');
   assert.deepEqual(rows.map((r) => [r.was, r.score]), [[1, 1], [7, 4], [10, 5], [null, null]]);
-  await old.query('DROP TABLE subscriptions, vapid, notes, ratings, games, sessions, invites, members');
+  await old.query('DROP TABLE hidden_games, subscriptions, vapid, notes, ratings, games, sessions, invites, members');
   await old.end();
 });
 
@@ -140,7 +146,7 @@ test('push keys survive restarts and only real push services are accepted', { sk
   const fresh = await openDb(url);
   const first = await createPush(fresh, 'https://club.example');
   assert.equal((await createPush(fresh, 'https://club.example')).publicKey, first.publicKey);
-  await fresh.query('DROP TABLE subscriptions, vapid, notes, ratings, games, sessions, invites, members');
+  await fresh.query('DROP TABLE hidden_games, subscriptions, vapid, notes, ratings, games, sessions, invites, members');
   await fresh.end();
   assert.ok(isPushEndpoint('https://fcm.googleapis.com/fcm/send/x'));
   for (const bad of ['http://web.push.apple.com/x', 'https://push.apple.com.evil.test/x', 'https://localhost/x', 'nonsense']) {

@@ -212,13 +212,14 @@ export function createApp(db, { setupCode, gameSource, push } = {}) {
   });
 
   api.get('/board', async (req, res) => {
-    const [games, ratings, notes, members] = await Promise.all([
+    const [games, ratings, notes, members, hidden] = await Promise.all([
       db.query('SELECT * FROM games ORDER BY ended_on DESC NULLS LAST, id DESC'),
       db.query('SELECT game_id, member_id, score, hours::float FROM ratings'),
       db.query('SELECT id, game_id, member_id, body, created_at FROM notes ORDER BY id DESC'),
       db.query('SELECT id, username, is_admin, active FROM members ORDER BY username'),
+      db.query('SELECT igdb_id, name FROM hidden_games ORDER BY name'),
     ]);
-    res.json({ pushKey: push?.publicKey, me: req.member, games: games.rows, ratings: ratings.rows, notes: notes.rows, members: members.rows });
+    res.json({ pushKey: push?.publicKey, me: req.member, games: games.rows, ratings: ratings.rows, notes: notes.rows, members: members.rows, hidden: hidden.rows });
   });
 
   const askSource = async (ask) => {
@@ -243,8 +244,23 @@ export function createApp(db, { setupCode, gameSource, push } = {}) {
       `SELECT g.igdb_id, g.title, avg(r.score)::float AS avg FROM games g
        LEFT JOIN ratings r ON r.game_id = g.id WHERE g.igdb_id IS NOT NULL GROUP BY g.id`,
     );
-    const found = await askSource(() => discover(gameSource, rows, platforms));
+    const hidden = (await db.query('SELECT igdb_id FROM hidden_games')).rows.map((r) => r.igdb_id);
+    const found = await askSource(() => discover(gameSource, rows, platforms, hidden));
     res.json({ enabled: true, platforms: PLATFORMS, matched: rows.length, ...found });
+  });
+
+  api.post('/hidden', async (req, res) => {
+    if (!req.body.igdb_id) fail(400, 'Unknown game.');
+    const game = await chosenGame(req.body);
+    await db.query('INSERT INTO hidden_games VALUES ($1, $2) ON CONFLICT DO NOTHING', [game.igdb_id, game.title]);
+    changed();
+    res.json({ ok: true });
+  });
+
+  api.delete('/hidden/:id', async (req, res) => {
+    await db.query('DELETE FROM hidden_games WHERE igdb_id = $1', [id(req.params.id)]);
+    changed();
+    res.json({ ok: true });
   });
 
   // A picked match is looked up again by id, so a client cannot supply its own title or image URL.

@@ -278,7 +278,26 @@ function suggestion(g, note) {
   return h('li', {}, cover(g) || h('span', { className: 'cover' }), h('div', {},
     g.url ? h('a', { href: g.url, textContent: g.name, target: '_blank', rel: 'noopener' }) : h('span', { textContent: g.name }),
     h('p', { className: 'meta', textContent: [g.year, g.platforms.join(', ')].filter(Boolean).join(' · ') }),
-    h('p', { textContent: note })));
+    h('p', { textContent: note }),
+    button("Don't recommend", async () => {
+      await api('POST', '/hidden', { igdb_id: g.id });
+      await refresh();
+    }, 'small')));
+}
+
+function hiddenSection() {
+  if (!board.hidden.length) return null;
+  const el = h('details', { className: 'card', open: open.has('hidden') },
+    h('summary', { textContent: `Hidden games (${board.hidden.length})` }),
+    h('ul', {}, board.hidden.map((g) => h('li', { className: 'row' }, g.name,
+      button('Undo', async () => {
+        await api('DELETE', `/hidden/${g.igdb_id}`);
+        await refresh();
+        loadDiscovery(true);
+        render();
+      }, 'small')))));
+  el.addEventListener('toggle', () => (el.open ? open.add('hidden') : open.delete('hidden')));
+  return el;
 }
 
 function discoverSections() {
@@ -301,6 +320,9 @@ function discoverSections() {
   if (loading) return [filter, h('section', {}, h('p', { textContent: 'Loading...' }))];
   if (!data?.enabled) return [filter, h('section', {}, h('p', { textContent: 'Recommendations are not available.' }))];
 
+  // Also drops games hidden since the list was fetched, by anyone.
+  const hidden = new Set(board.hidden.map((g) => g.igdb_id));
+  const visible = (items) => items.filter((g) => !hidden.has(g.id));
   const games = (title, help, items, note, empty) => h('section', {},
     h('h2', { textContent: title }),
     h('p', { className: 'meta', textContent: help }),
@@ -308,13 +330,14 @@ function discoverSections() {
 
   return [
     filter,
-    games('Picks', 'Similar to games the club liked.', data.picks,
+    games('Picks', 'Similar to games the club liked.', visible(data.picks),
       (g) => `Because of ${g.because.join(', ')}`,
       data.matched ? 'Nothing found for these platforms.' : 'No matched games yet. Use Change game to match one.'),
-    games('Wildcards', 'Acclaimed games outside your usual genres, drawn at random.', data.wildcards,
+    games('Wildcards', 'Acclaimed games outside your usual genres, drawn at random.', visible(data.wildcards),
       (g) => `${g.genres.map((x) => x.name).join(', ')} · ${Math.round(g.rating)}/100`, 'Nothing found for these platforms.'),
     button('Shuffle wildcards', () => { loadDiscovery(true); render(); }),
-  ];
+    hiddenSection(),
+  ].filter(Boolean);
 }
 
 async function showLink(url, label) {

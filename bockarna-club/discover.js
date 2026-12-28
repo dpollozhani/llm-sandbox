@@ -14,10 +14,11 @@ const PICKS = 8;
 const WILDCARDS = 4;
 
 // club: [{ igdb_id, title, avg }], where avg is null for an unrated game.
-export async function discover(source, club, platforms, random = Math.random) {
+export async function discover(source, club, platforms, hidden = [], random = Math.random) {
   const played = new Set(club.map((g) => g.igdb_id));
   const known = club.length ? await source.related([...played]) : [];
-  const wanted = (game) => !played.has(game.id)
+  const blocked = new Set(hidden);
+  const wanted = (game) => !played.has(game.id) && !blocked.has(game.id)
     && (!platforms.length || game.platform_ids.some((p) => platforms.includes(p)));
 
   // Each liked game gives its weight to every game IGDB calls similar to it.

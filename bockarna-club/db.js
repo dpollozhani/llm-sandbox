@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   p256dh TEXT NOT NULL,
   auth TEXT NOT NULL
 );
+-- Games the club does not want recommended.
+CREATE TABLE IF NOT EXISTS hidden_games (igdb_id INT PRIMARY KEY, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS games (
   id SERIAL PRIMARY KEY,
   title TEXT NOT NULL,
