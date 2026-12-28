@@ -15,6 +15,20 @@ Invite-only game tracker: one current game to rate and discuss, plus a log of pl
 The free web service sleeps after 15 idle minutes, so the next visit takes up to a minute.
 Run one instance only: live updates are held in memory.
 
+## Discover
+
+Both lists leave out games the club already has, honour the platform filter and use only games matched
+to IGDB.
+
+**Picks.** A game counts as liked when its average score is at least 3.5, or nobody has scored it yet.
+It gives `average - 2.5` points (0.5 if unscored) to each game IGDB lists as similar to it. The 8 with
+the most points are shown; ties go to the higher IGDB rating.
+
+**Wildcards.** The pool is the 500 top-rated games on IGDB, among those rated 80/100 or more by at
+least 100 ratings, without editions and DLC. A genre is *familiar* if it is on 20% or more of the
+club's games; a game with any familiar genre is dropped, as are the picks. 4 games are drawn at
+random, never two with the same first-listed genre.
+
 ## Notifications
 
 Members are notified when a game is added, finished or switched, and when someone rates or writes a

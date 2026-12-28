@@ -1,5 +1,7 @@
 // Game search and cover art from IGDB (https://api-docs.igdb.com), which authenticates with Twitch app credentials.
 const FIELDS = 'fields name, first_release_date, platforms.abbreviation, cover.image_id;';
+const DETAILS = 'fields name, url, first_release_date, total_rating, genres.name, platforms.abbreviation, cover.image_id;';
+const list = (ids) => `(${ids.map(Number).join(',')})`;
 
 const toGame = (g) => ({
   id: g.id,
@@ -9,6 +11,11 @@ const toGame = (g) => ({
   cover_url: g.cover?.image_id
     ? `https://images.igdb.com/igdb/image/upload/t_cover_big/${encodeURIComponent(g.cover.image_id)}.jpg`
     : null,
+  platform_ids: (g.platforms ?? []).map((p) => p.id),
+  genres: g.genres ?? [],
+  similar: g.similar_games ?? [],
+  rating: g.total_rating ?? 0,
+  url: g.url?.startsWith('https://www.igdb.com/') ? g.url : null,
 });
 
 export function createGameSource({ clientId, clientSecret, fetch = globalThis.fetch }) {
@@ -36,8 +43,24 @@ export function createGameSource({ clientId, clientSecret, fetch = globalThis.fe
     return games.map(toGame);
   };
 
+  // Recommendations repeat the same questions, so their answers are kept for an hour.
+  const cache = new Map();
+  const cached = async (body) => {
+    const hit = cache.get(body);
+    if (hit && hit.until > Date.now()) return hit.games;
+    const games = await query(body);
+    if (cache.size >= 50) cache.clear();
+    cache.set(body, { games, until: Date.now() + 3_600_000 });
+    return games;
+  };
+  const on = (platforms) => (platforms.length ? ` & platforms = ${list(platforms)}` : '');
+
   return {
     search: (title) => query(`search "${title.replace(/["\\]/g, ' ')}"; ${FIELDS} limit 8;`),
+    related: (ids) => cached(`fields similar_games, genres.name; where id = ${list(ids)}; limit 500;`),
+    byIds: (ids, platforms) => cached(`${DETAILS} where id = ${list(ids.slice(0, 500))}${on(platforms)}; limit 500;`),
+    // Well rated by many people; editions and DLC are left out.
+    acclaimed: (platforms) => cached(`${DETAILS} where total_rating >= 80 & total_rating_count >= 100 & parent_game = null & version_parent = null${on(platforms)}; sort total_rating desc; limit 500;`),
     get: async (id) => (await query(`where id = ${Number(id)}; ${FIELDS}`))[0] ?? null,
   };
 }

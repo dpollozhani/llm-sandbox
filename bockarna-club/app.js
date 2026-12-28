@@ -6,6 +6,7 @@ import {
   readSession, setSession, rateLimit,
 } from './auth.js';
 import { isPushEndpoint } from './push.js';
+import { PLATFORMS, discover } from './discover.js';
 
 const path = (p) => fileURLToPath(new URL(p, import.meta.url));
 
@@ -225,13 +226,25 @@ export function createApp(db, { setupCode, gameSource, push } = {}) {
       return await ask();
     } catch (err) {
       console.error('game source failed:', err.message);
-      return fail(502, 'Game search is unavailable. Try again, or type your own title.');
+      return fail(502, 'IGDB is unavailable. Try again later.');
     }
   };
 
   api.get('/search', async (req, res) => {
     const q = text(req.query.q, 'Search', 100);
     res.json({ enabled: !!gameSource, results: gameSource ? await askSource(() => gameSource.search(q)) : [] });
+  });
+
+  api.get('/discover', async (req, res) => {
+    const asked = String(req.query.platforms ?? '').split(',').map(Number);
+    const platforms = PLATFORMS.map(([pid]) => pid).filter((pid) => asked.includes(pid));
+    if (!gameSource) return res.json({ enabled: false, platforms: PLATFORMS });
+    const { rows } = await db.query(
+      `SELECT g.igdb_id, g.title, avg(r.score)::float AS avg FROM games g
+       LEFT JOIN ratings r ON r.game_id = g.id WHERE g.igdb_id IS NOT NULL GROUP BY g.id`,
+    );
+    const found = await askSource(() => discover(gameSource, rows, platforms));
+    res.json({ enabled: true, platforms: PLATFORMS, matched: rows.length, ...found });
   });
 
   // A picked match is looked up again by id, so a client cannot supply its own title or image URL.

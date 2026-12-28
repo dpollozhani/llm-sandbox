@@ -77,3 +77,6 @@ button.bell { font-size: .9rem; }
 @media (display-mode: standalone) { html, body { overscroll-behavior-y: contain; } }
 .pull { position: fixed; top: .5rem; left: 50%; transform: translateX(-50%); z-index: 3; white-space: nowrap; padding: .3rem .9rem; background: var(--bg); color: var(--yellow); border: 2px solid var(--yellow); border-radius: 2rem; }
 nav a[aria-current] { color: var(--pink); }
+.suggestions li { display: flex; gap: .8rem; align-items: flex-start; }
+.suggestions .cover { width: 60px; min-width: 60px; height: 80px; object-fit: cover; margin: 0; }
+button.chip[aria-pressed="true"] { color: var(--bg); background: var(--cyan); border-color: var(--cyan); }

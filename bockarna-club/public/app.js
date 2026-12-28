@@ -9,6 +9,7 @@ const picks = new Map();  // form -> the search match the member picked
 const matches = new Map(); // form -> latest search results
 const timers = new Map();
 let board, events, inviteLink;
+let discovery; // latest recommendations, kept so live redraws do not reshuffle them
 let subscription; // this device's push subscription, if notifications are on
 // Missing on iOS unless the app was opened from the home screen.
 const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -255,6 +256,67 @@ function scoreboardSection() {
     })));
 }
 
+const chosenPlatforms = () => JSON.parse(localStorage.getItem('platforms') || '[]');
+
+// Fetches again only when the filter or the club's matched games have changed, or on demand.
+function loadDiscovery(force) {
+  const platforms = chosenPlatforms().join(',');
+  const key = `${platforms}|${board.games.map((g) => g.igdb_id).filter(Boolean).sort()}`;
+  if (!force && discovery?.key === key) return;
+  const request = discovery = { key, data: discovery?.data, loading: true };
+  act(async () => {
+    try {
+      request.data = await api('GET', `/discover?platforms=${platforms}`);
+    } finally {
+      request.loading = false;
+      if (discovery === request && location.hash === '#discover') render();
+    }
+  });
+}
+
+function suggestion(g, note) {
+  return h('li', {}, cover(g) || h('span', { className: 'cover' }), h('div', {},
+    g.url ? h('a', { href: g.url, textContent: g.name, target: '_blank', rel: 'noopener' }) : h('span', { textContent: g.name }),
+    h('p', { className: 'meta', textContent: [g.year, g.platforms.join(', ')].filter(Boolean).join(' · ') }),
+    h('p', { textContent: note })));
+}
+
+function discoverSections() {
+  loadDiscovery();
+  const { data, loading } = discovery;
+  const chosen = chosenPlatforms();
+  const filter = h('section', {},
+    h('h2', { textContent: 'Platforms' }),
+    h('div', { className: 'row' }, data?.platforms.map(([pid, label]) => {
+      const el = button(label, () => {
+        const next = chosen.includes(pid) ? chosen.filter((p) => p !== pid) : [...chosen, pid];
+        localStorage.setItem('platforms', JSON.stringify(next));
+        render();
+      }, 'small chip');
+      el.ariaPressed = String(chosen.includes(pid));
+      return el;
+    })),
+    h('p', { className: 'meta', textContent: chosen.length ? 'Showing games on any of the marked platforms.' : 'Nothing marked: all platforms.' }));
+
+  if (loading) return [filter, h('section', {}, h('p', { textContent: 'Loading...' }))];
+  if (!data?.enabled) return [filter, h('section', {}, h('p', { textContent: 'Recommendations are not available.' }))];
+
+  const games = (title, help, items, note, empty) => h('section', {},
+    h('h2', { textContent: title }),
+    h('p', { className: 'meta', textContent: help }),
+    items.length ? h('ul', { className: 'suggestions' }, items.map((g) => suggestion(g, note(g)))) : h('p', { textContent: empty }));
+
+  return [
+    filter,
+    games('Picks', 'Similar to games the club liked.', data.picks,
+      (g) => `Because of ${g.because.join(', ')}`,
+      data.matched ? 'Nothing found for these platforms.' : 'No matched games yet. Use Change game to match one.'),
+    games('Wildcards', 'Acclaimed games outside your usual genres, drawn at random.', data.wildcards,
+      (g) => `${g.genres.map((x) => x.name).join(', ')} · ${Math.round(g.rating)}/100`, 'Nothing found for these platforms.'),
+    button('Shuffle wildcards', () => { loadDiscovery(true); render(); }),
+  ];
+}
+
 async function showLink(url, label) {
   const { token } = await api('POST', url);
   inviteLink = { label, url: `${location.origin}/#invite=${token}` };
@@ -324,10 +386,12 @@ function render() {
   const focused = document.activeElement?.dataset?.key;
   const current = board.games.find((g) => g.is_current);
   const scoreboard = location.hash === '#scoreboard';
+  const discovering = location.hash === '#discover';
   const link = (href, textContent, here) => h('a', { href, textContent, ariaCurrent: here ? 'page' : null });
-  nav.replaceChildren(link('#', 'Board', !scoreboard), ' ', link('#scoreboard', 'Scoreboard', scoreboard), ' ', h('span', { className: 'meta', textContent: `Player: ${board.me.username} ` }),
+  nav.replaceChildren(link('#', 'Board', !scoreboard && !discovering), ' ', link('#scoreboard', 'Scoreboard', scoreboard), ' ',
+    link('#discover', 'Discover', discovering), ' ', h('span', { className: 'meta', textContent: `Player: ${board.me.username} ` }),
     bell() ?? '', ' ', button('Log out', async () => { await disablePush(); await api('POST', '/logout'); location.reload(); }, 'small'));
-  main.replaceChildren(...(scoreboard ? [scoreboardSection()]
+  main.replaceChildren(...(discovering ? discoverSections() : scoreboard ? [scoreboardSection()]
     : [currentSection(current), logSection(board.games.filter((g) => !g.is_current)), membersSection()]),
     h('footer', { className: 'meta' }, 'Cover art from ', h('a', { href: 'https://www.igdb.com', textContent: 'IGDB', target: '_blank', rel: 'noopener' })));
   if (focused) main.querySelector(`[data-key="${focused}"]`)?.focus();
