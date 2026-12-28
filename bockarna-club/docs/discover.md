@@ -37,7 +37,16 @@ The counterweight to Picks.
 
 ## Trending
 
-From IGDB's 200 most visited game pages right now, the first 8 that pass the rules.
+Built from two IGDB PopScore signals, updated by IGDB every 24 hours: **page visits** and
+**Steam 24h peak players**.
+
+1. In each signal's top 200, a game earns from 1 point (first place) down to almost 0 (200th).
+   The two are added.
+2. The sum is divided by the game's age in years, if older than one year. A 4-year-old game keeps a
+   quarter of its points.
+3. The first 8 that pass the rules above are shown.
+
+Steam covers PC only, so games on other platforms only score on page visits.
 
 ## Upcoming
 

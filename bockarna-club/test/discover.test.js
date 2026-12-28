@@ -14,7 +14,7 @@ test('picks add up weights; wildcards avoid familiar genres and the platform fil
     byIds: async (ids) => ids.map((id) => game(id, 100, id === 12 ? { platform_ids: [48] } : {})),
     acclaimed: async () => [game(20, 100), game(21, 200), game(22, 200), game(23, 300), game(24, 400, { platform_ids: [48] }), game(1, 500)],
   };
-  source.trending = async () => [32, 1, 31, 30];
+  source.popular = async (type) => (type === 1 ? [32, 1, 31, 30] : []);
   source.upcoming = async () => { throw new Error('down'); };
   const club = [{ igdb_id: 1, title: 'A', avg: 5 }, { igdb_id: 2, title: 'B', avg: 3.5 }, { igdb_id: 3, title: 'Bad', avg: 2 }];
   const { picks, wildcards } = await discover(source, club, [6], [], () => 0);
@@ -43,7 +43,7 @@ test('picks walk further only while too few, at most three levels', async () => 
     related: async (ids) => ids.map((id) => ({ id, similar: similar[id] ?? [], genres: [] })),
     byIds: async (ids) => { asked.push(ids); return ids.map((id) => game(id, 1)); },
     acclaimed: async () => [],
-    trending: async () => [],
+    popular: async () => [],
     upcoming: async () => [],
   };
   const club = [{ igdb_id: 1, title: 'A', avg: 5 }];
@@ -61,10 +61,25 @@ test('picks are based on three random liked games, never unrated or disliked one
     related: async (ids) => ids.map((id) => ({ id, similar: [], genres: [] })),
     byIds: async () => [],
     acclaimed: async () => [],
-    trending: async () => [],
+    popular: async () => [],
     upcoming: async () => [],
   };
   const club = [3.5, 5, null, 2, 4, 4.5].map((avg, i) => ({ igdb_id: i + 1, title: `t${i + 1}`, avg }));
   assert.deepEqual((await discover(source, club, [], [], () => 0)).seeds, ['t1', 't2', 't5']);
   assert.deepEqual((await discover(source, club, [], [], () => 0.99)).seeds, ['t6', 't5', 't2']);
+});
+
+test('trending adds up both signals and ranks old games down', async () => {
+  const now = Date.UTC(2027, 0, 1);
+  const yearsAgo = (n) => Math.floor(now / 1000 - n * 31_557_600);
+  const release = { 1: yearsAgo(10), 2: yearsAgo(0.5), 3: yearsAgo(0.5) };
+  const source = {
+    popular: async (type) => (type === 1 ? [1, 2, 3] : [1, 3]),
+    byIds: async (ids) => ids.map((id) => game(id, 1, { release: release[id] })),
+    acclaimed: async () => [],
+    upcoming: async () => [],
+  };
+  const { trending } = await discover(source, [], [], [], Math.random, now);
+  // Game 1 tops both signals but is ten years old; 3 is on both, 2 only on one.
+  assert.deepEqual(trending.map((g) => g.id), [3, 2, 1]);
 });

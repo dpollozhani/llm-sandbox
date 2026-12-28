@@ -355,7 +355,7 @@ function discoverSections() {
       data.seeds.length ? 'Nothing found for these platforms.' : 'Needs a matched game with an average of 3.5 or higher.'),
     games('Wildcards', 'Acclaimed games outside your usual genres, drawn at random.', visible(data.wildcards),
       (g) => `${g.genres.map((x) => x.name).join(', ')} · ${Math.round(g.rating)}/100`, 'Nothing found for these platforms.'),
-    games('Trending', 'Most visited on IGDB right now.', visible(data.trending ?? []),
+    games('Trending', 'Popular on IGDB and Steam right now, newer games first in line.', visible(data.trending ?? []),
       () => '', data.trending ? 'Nothing found for these platforms.' : 'Unavailable right now.'),
     games('Upcoming', 'The most anticipated unreleased games.', visible(data.upcoming ?? []),
       (g) => expected(g.release), data.upcoming ? 'Nothing found for these platforms.' : 'Unavailable right now.'),

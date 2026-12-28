@@ -62,8 +62,8 @@ export function createGameSource({ clientId, clientSecret, fetch = globalThis.fe
     byIds: (ids, platforms) => cached(`${DETAILS} where id = ${list(ids.slice(0, 500))}${on(platforms)}; limit 500;`),
     // Well rated by many people; editions and DLC are left out.
     acclaimed: (platforms) => cached(`${DETAILS} where total_rating >= 80 & total_rating_count >= 100 & parent_game = null & version_parent = null${on(platforms)}; sort total_rating desc; limit 500;`),
-    // Ids of the games whose IGDB pages are visited most right now, most visited first.
-    trending: () => cached('fields game_id; where popularity_type = 1; sort value desc; limit 200;',
+    // Game ids ranked highest first on one of IGDB's PopScore primitives.
+    popular: (type) => cached(`fields game_id; where popularity_type = ${Number(type)}; sort value desc; limit 200;`,
       async (body) => (await call('popularity_primitives', body)).map((p) => p.game_id)),
     // Unreleased games that most people are waiting for. `after` is a Unix time.
     upcoming: (after, platforms) => cached(`${DETAILS} where first_release_date > ${Number(after)} & hypes > 0 & parent_game = null & version_parent = null${on(platforms)}; sort hypes desc; limit 50;`),
