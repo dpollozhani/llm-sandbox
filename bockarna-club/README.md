@@ -17,28 +17,6 @@ How each page works: [docs/](docs/README.md).
 The free web service sleeps after 15 idle minutes, so the next visit takes up to a minute.
 Run one instance only: live updates are held in memory.
 
-## Discover
-
-All lists leave out games the club already has or has marked **Don't recommend** (undo under
-**Hidden games**), honour the platform filter (a game must be on every marked platform) and use only games matched
-to IGDB.
-
-**Picks.** Up to 3 games are drawn at random from those with an average score of 3.5 or higher.
-Each gives `average - 2.5` points to every game IGDB lists as similar to it. The 8 with the most
-points are shown; ties go to the higher IGDB rating.
-If fewer than 8 pass the filters,
-the search continues with games similar to those candidates, at most 3 levels deep. Closer levels
-always rank first, and points are passed down.
-
-**Wildcards.** The pool is the 500 top-rated games on IGDB, among those rated 80/100 or more by at
-least 100 ratings, without editions and DLC. A genre is *familiar* if it is on 20% or more of the
-club's games; a game with any familiar genre is dropped, as are the picks. 4 games are drawn at
-random, never two with the same first-listed genre.
-
-**Trending.** The 8 most visited of IGDB's top 200 pages right now that pass the filters.
-
-**Upcoming.** The 8 unreleased games with the most IGDB "hypes" (follows before release).
-
 ## Cover art
 
 1. At https://dev.twitch.tv/console/apps register an app (needs two-factor login): redirect URL

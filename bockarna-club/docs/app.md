@@ -6,7 +6,7 @@
 - Everyone else needs an invite link. Names are 2-24 letters, digits, `_` or `-`; passwords at least
   8 characters.
 - A sign-in lasts 30 days.
-- After 10 failed or anonymous attempts from one address, sign-in pauses for up to 15 minutes.
+- After 10 failed attempts from one address, sign-in pauses for up to 15 minutes.
 
 ## Notifications
 
