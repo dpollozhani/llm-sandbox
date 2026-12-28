@@ -12,9 +12,10 @@ const UNRATED_WEIGHT = 0.5; // the club chose it, but nobody has scored it
 const FREQUENT = 0.2;       // a genre on this share of club games is familiar
 const PICKS = 8;
 const WILDCARDS = 4;
+const CURRENT = 8;          // games in each of the trending and upcoming lists
 
 // club: [{ igdb_id, title, avg }], where avg is null for an unrated game.
-export async function discover(source, club, platforms, hidden = [], random = Math.random) {
+export async function discover(source, club, platforms, hidden = [], random = Math.random, now = Date.now()) {
   const played = new Set(club.map((g) => g.igdb_id));
   const known = club.length ? await source.related([...played]) : [];
   const blocked = new Set(hidden);
@@ -57,5 +58,23 @@ export async function discover(source, club, platforms, hidden = [], random = Ma
     wildcards.push(game);
     left = left.filter((g) => g.genres[0].id !== game.genres[0].id);
   }
-  return { picks, wildcards };
+  // These two come from IGDB as they are. If one fails, the rest of the page still works.
+  const optional = async (list) => {
+    try {
+      return (await list()).filter(wanted).slice(0, CURRENT);
+    } catch (err) {
+      console.error('game source failed:', err.message);
+      return null;
+    }
+  };
+  const [trending, upcoming] = await Promise.all([
+    optional(async () => {
+      const ids = await source.trending();
+      const games = new Map((await source.byIds(ids, platforms)).map((g) => [g.id, g]));
+      return ids.map((id) => games.get(id)).filter(Boolean); // keeps the popularity order
+    }),
+    // Rounded down to the day, so the answer can be cached.
+    optional(() => source.upcoming(Math.floor(now / 86_400_000) * 86_400, platforms)),
+  ]);
+  return { picks, wildcards, trending, upcoming };
 }

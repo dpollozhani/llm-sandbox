@@ -11,6 +11,7 @@ const toGame = (g) => ({
   cover_url: g.cover?.image_id
     ? `https://images.igdb.com/igdb/image/upload/t_cover_big/${encodeURIComponent(g.cover.image_id)}.jpg`
     : null,
+  release: g.first_release_date ?? null,
   platform_ids: (g.platforms ?? []).map((p) => p.id),
   genres: g.genres ?? [],
   similar: g.similar_games ?? [],
@@ -28,7 +29,7 @@ export function createGameSource({ clientId, clientSecret, fetch = globalThis.fe
     return res.json();
   };
 
-  const query = async (body) => {
+  const call = async (endpoint, body) => {
     if (Date.now() >= expires) {
       const data = await request('https://id.twitch.tv/oauth2/token', {
         body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, grant_type: 'client_credentials' }),
@@ -36,19 +37,19 @@ export function createGameSource({ clientId, clientSecret, fetch = globalThis.fe
       token = data.access_token;
       expires = Date.now() + (data.expires_in - 60) * 1000;
     }
-    const games = await request('https://api.igdb.com/v4/games', {
+    return request(`https://api.igdb.com/v4/${endpoint}`, {
       headers: { 'Client-ID': clientId, Authorization: `Bearer ${token}` },
       body,
     });
-    return games.map(toGame);
   };
+  const query = async (body) => (await call('games', body)).map(toGame);
 
   // Recommendations repeat the same questions, so their answers are kept for an hour.
   const cache = new Map();
-  const cached = async (body) => {
+  const cached = async (body, ask = query) => {
     const hit = cache.get(body);
     if (hit && hit.until > Date.now()) return hit.games;
-    const games = await query(body);
+    const games = await ask(body);
     if (cache.size >= 50) cache.clear();
     cache.set(body, { games, until: Date.now() + 3_600_000 });
     return games;
@@ -61,6 +62,11 @@ export function createGameSource({ clientId, clientSecret, fetch = globalThis.fe
     byIds: (ids, platforms) => cached(`${DETAILS} where id = ${list(ids.slice(0, 500))}${on(platforms)}; limit 500;`),
     // Well rated by many people; editions and DLC are left out.
     acclaimed: (platforms) => cached(`${DETAILS} where total_rating >= 80 & total_rating_count >= 100 & parent_game = null & version_parent = null${on(platforms)}; sort total_rating desc; limit 500;`),
+    // Ids of the games whose IGDB pages are visited most right now, most visited first.
+    trending: () => cached('fields game_id; where popularity_type = 1; sort value desc; limit 200;',
+      async (body) => (await call('popularity_primitives', body)).map((p) => p.game_id)),
+    // Unreleased games that most people are waiting for. `after` is a Unix time.
+    upcoming: (after, platforms) => cached(`${DETAILS} where first_release_date > ${Number(after)} & hypes > 0 & parent_game = null & version_parent = null${on(platforms)}; sort hypes desc; limit 50;`),
     get: async (id) => (await query(`where id = ${Number(id)}; ${FIELDS}`))[0] ?? null,
   };
 }

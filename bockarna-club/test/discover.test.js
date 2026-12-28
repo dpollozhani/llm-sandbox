@@ -14,11 +14,18 @@ test('picks add up weights; wildcards avoid familiar genres and the platform fil
     byIds: async (ids) => ids.map((id) => game(id, 100, id === 12 ? { platform_ids: [48] } : {})),
     acclaimed: async () => [game(20, 100), game(21, 200), game(22, 200), game(23, 300), game(24, 400, { platform_ids: [48] }), game(1, 500)],
   };
+  source.trending = async () => [32, 1, 31, 30];
+  source.upcoming = async () => { throw new Error('down'); };
   const club = [{ igdb_id: 1, title: 'A', avg: 5 }, { igdb_id: 2, title: 'B', avg: null }, { igdb_id: 3, title: 'Bad', avg: 2 }];
   const { picks, wildcards } = await discover(source, club, [6], [], () => 0);
   assert.deepEqual(picks.map((g) => [g.id, g.score]), [[11, 3], [10, 2.5]]);
   assert.deepEqual(picks[0].because, ['A', 'B']);
   assert.deepEqual(wildcards.map((g) => g.id), [21, 23]);
+
+  // Trending keeps IGDB's order and skips games the club has; a failing list does not break the page.
+  const current = await discover(source, club, [6], [31], () => 0);
+  assert.deepEqual(current.trending.map((g) => g.id), [32, 30]);
+  assert.equal(current.upcoming, null);
 
   const without = await discover(source, club, [6], [11, 21], () => 0);
   assert.deepEqual(without.picks.map((g) => g.id), [10]);

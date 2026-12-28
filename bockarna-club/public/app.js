@@ -274,11 +274,18 @@ function loadDiscovery(force) {
   });
 }
 
+// IGDB dates a game with only a release year as 31 December.
+function expected(release) {
+  const date = new Date(release * 1000);
+  const [month, day] = [date.getUTCMonth(), date.getUTCDate()];
+  return `Expected ${month === 11 && day === 31 ? date.getUTCFullYear() : date.toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: 'UTC' })}`;
+}
+
 function suggestion(g, note) {
   return h('li', {}, cover(g) || h('span', { className: 'cover' }), h('div', {},
     g.url ? h('a', { href: g.url, textContent: g.name, target: '_blank', rel: 'noopener' }) : h('span', { textContent: g.name }),
     h('p', { className: 'meta', textContent: [g.year, g.platforms.join(', ')].filter(Boolean).join(' · ') }),
-    h('p', { textContent: note }),
+    note && h('p', { textContent: note }),
     button("Don't recommend", async () => {
       await api('POST', '/hidden', { igdb_id: g.id });
       await refresh();
@@ -336,6 +343,10 @@ function discoverSections() {
     games('Wildcards', 'Acclaimed games outside your usual genres, drawn at random.', visible(data.wildcards),
       (g) => `${g.genres.map((x) => x.name).join(', ')} · ${Math.round(g.rating)}/100`, 'Nothing found for these platforms.'),
     button('Shuffle wildcards', () => { loadDiscovery(true); render(); }),
+    games('Trending', 'Most visited on IGDB right now.', visible(data.trending ?? []),
+      () => '', data.trending ? 'Nothing found for these platforms.' : 'Unavailable right now.'),
+    games('Upcoming', 'The most anticipated unreleased games.', visible(data.upcoming ?? []),
+      (g) => expected(g.release), data.upcoming ? 'Nothing found for these platforms.' : 'Unavailable right now.'),
     hiddenSection(),
   ].filter(Boolean);
 }

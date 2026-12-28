@@ -17,7 +17,7 @@ Run one instance only: live updates are held in memory.
 
 ## Discover
 
-Both lists leave out games the club already has or has marked **Don't recommend** (undo under
+All lists leave out games the club already has or has marked **Don't recommend** (undo under
 **Hidden games**), honour the platform filter and use only games matched
 to IGDB.
 
@@ -29,6 +29,10 @@ the most points are shown; ties go to the higher IGDB rating.
 least 100 ratings, without editions and DLC. A genre is *familiar* if it is on 20% or more of the
 club's games; a game with any familiar genre is dropped, as are the picks. 4 games are drawn at
 random, never two with the same first-listed genre.
+
+**Trending.** The 8 most visited of IGDB's top 200 pages right now that pass the filters.
+
+**Upcoming.** The 8 unreleased games with the most IGDB "hypes" (follows before release).
 
 ## Notifications
 
