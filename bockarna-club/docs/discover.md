@@ -41,12 +41,13 @@ Built from two IGDB PopScore signals, updated by IGDB every 24 hours: **page vis
 **Steam 24h peak players**.
 
 1. In each signal's top 200, a game earns from 1 point (first place) down to almost 0 (200th).
-   The two are added.
-2. The sum is divided by the game's age in years, if older than one year. A 4-year-old game keeps a
-   quarter of its points.
-3. The first 8 that pass the rules above are shown.
+   A game not in a top 200 gets 0 there.
+2. PC games score `0.6 x Steam + 0.4 x visits`. Other games score on visits alone.
+3. The score is divided by the game's age in years, if older than one year. A 4-year-old game keeps
+   a quarter of its score.
+4. The first 8 that pass the rules above are shown.
 
-Steam covers PC only, so games on other platforms only score on page visits.
+A PC game that is not sold on Steam can therefore score at most 0.4.
 
 ## Upcoming
 

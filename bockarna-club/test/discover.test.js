@@ -80,6 +80,12 @@ test('trending adds up both signals and ranks old games down', async () => {
     upcoming: async () => [],
   };
   const { trending } = await discover(source, [], [], [], Math.random, now);
-  // Game 1 tops both signals but is ten years old; 3 is on both, 2 only on one.
+  // Game 1 tops both signals but is ten years old; 3 is on both, 2 only on page visits.
   assert.deepEqual(trending.map((g) => g.id), [3, 2, 1]);
+
+  // A console game is judged on visits alone, so it is not held back by having no Steam rank.
+  release[1] = release[2];
+  source.popular = async (type) => (type === 1 ? [1, 2] : [2]);
+  source.byIds = async (ids) => ids.map((id) => game(id, 1, { release: release[id], platform_ids: id === 1 ? [48] : [6] }));
+  assert.deepEqual((await discover(source, [], [], [], Math.random, now)).trending.map((g) => g.id), [1, 2]);
 });
