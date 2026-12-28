@@ -80,3 +80,6 @@ nav a[aria-current] { color: var(--pink); }
 .suggestions li { display: flex; gap: .8rem; align-items: flex-start; }
 .suggestions .cover { width: 60px; min-width: 60px; height: 80px; object-fit: cover; margin: 0; }
 button.chip[aria-pressed="true"] { color: var(--bg); background: var(--cyan); border-color: var(--cyan); }
+section > details > summary h2 { display: inline; margin-left: .4rem; }
+section > details > summary { color: var(--yellow); }
+section > details[open] > summary { margin-bottom: 1rem; }

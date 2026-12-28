@@ -307,6 +307,19 @@ function hiddenSection() {
   return el;
 }
 
+// A section that opens and closes on its title. Open unless this device closed it.
+function collapsible(title, ...children) {
+  const closed = () => new Set(JSON.parse(localStorage.getItem('collapsed') || '[]'));
+  const el = h('details', { open: !closed().has(title) }, h('summary', {}, h('h2', { textContent: title })), ...children);
+  el.addEventListener('toggle', () => {
+    const next = closed();
+    if (el.open) next.delete(title);
+    else next.add(title);
+    localStorage.setItem('collapsed', JSON.stringify([...next]));
+  });
+  return h('section', {}, el);
+}
+
 function discoverSections() {
   loadDiscovery();
   const { data, loading } = discovery;
@@ -330,10 +343,10 @@ function discoverSections() {
   // Also drops games hidden since the list was fetched, by anyone.
   const hidden = new Set(board.hidden.map((g) => g.igdb_id));
   const visible = (items) => items.filter((g) => !hidden.has(g.id));
-  const games = (title, help, items, note, empty) => h('section', {},
-    h('h2', { textContent: title }),
+  const games = (title, help, items, note, empty, ...extra) => collapsible(title,
     h('p', { className: 'meta', textContent: help }),
-    items.length ? h('ul', { className: 'suggestions' }, items.map((g) => suggestion(g, note(g)))) : h('p', { textContent: empty }));
+    items.length ? h('ul', { className: 'suggestions' }, items.map((g) => suggestion(g, note(g)))) : h('p', { textContent: empty }),
+    ...extra);
 
   return [
     filter,
@@ -341,8 +354,8 @@ function discoverSections() {
       (g) => `Because of ${g.because.join(', ')}`,
       data.matched ? 'Nothing found for these platforms.' : 'No matched games yet. Use Change game to match one.'),
     games('Wildcards', 'Acclaimed games outside your usual genres, drawn at random.', visible(data.wildcards),
-      (g) => `${g.genres.map((x) => x.name).join(', ')} · ${Math.round(g.rating)}/100`, 'Nothing found for these platforms.'),
-    button('Shuffle wildcards', () => { loadDiscovery(true); render(); }),
+      (g) => `${g.genres.map((x) => x.name).join(', ')} · ${Math.round(g.rating)}/100`, 'Nothing found for these platforms.',
+      button('Shuffle wildcards', () => { loadDiscovery(true); render(); })),
     games('Trending', 'Most visited on IGDB right now.', visible(data.trending ?? []),
       () => '', data.trending ? 'Nothing found for these platforms.' : 'Unavailable right now.'),
     games('Upcoming', 'The most anticipated unreleased games.', visible(data.upcoming ?? []),
