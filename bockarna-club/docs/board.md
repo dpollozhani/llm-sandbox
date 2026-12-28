@@ -1,0 +1,47 @@
+# Board
+
+Changes show up live for everyone who has the app open.
+
+## Now playing
+
+There is at most one current game.
+
+- **Set current** adds a game and makes it current. The previous one moves to the log.
+- **Finish game** moves it to the log without picking a new one.
+
+## Scores, hours and notes
+
+Work the same for the current game and for games in the log (open an entry to see them).
+
+- Each member has one score (1-5) and one number of hours per game, and can change both.
+- **Club score** is the average of the scores. Members who only logged hours do not count.
+- Notes are listed newest first, up to 2000 characters each. Members delete their own; the admin
+  can delete any.
+
+## Game log
+
+Finished games, most recently finished first, with their dates and average. **Add to log** adds an
+older game, with optional start and end dates.
+
+## Picking the right game
+
+While you type a title, matches from [IGDB](https://www.igdb.com) appear with cover, year and
+platforms. Picking one saves its official title and cover. A title you do not pick is saved as typed,
+without a cover, and is ignored by [Discover](discover.md).
+
+**Change game** corrects an entry and keeps its scores, hours and notes.
+
+The platform field is free text and only shown on the board. It does not affect Discover.
+
+## Who can do what
+
+Every member can add, change and finish games. Only the admin can delete a game, together with its
+scores and notes.
+
+## Members
+
+The list of members. The admin also gets:
+
+- **Create invite link**: for one new member, works once, for 7 days.
+- **Password link**: lets a member choose a new password, and signs out their devices.
+- **Remove** / **Restore**: a removed member cannot sign in; their scores and notes stay.

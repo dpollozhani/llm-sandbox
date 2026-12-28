@@ -1,0 +1,55 @@
+# Discover
+
+Game suggestions from IGDB. Needs the Twitch credentials (see the [main README](../README.md)) and,
+for Picks and the familiar genres, games matched to IGDB.
+
+## Rules for all four lists
+
+- Games the club already has are left out.
+- Games marked **Don't recommend** are left out, for everyone. Undo under **Hidden games**.
+- **Platforms:** with nothing marked, all platforms count. Otherwise a game must be available on
+  **every** marked platform. The choice is remembered per device.
+- Each list shows at most 8 games, wildcards at most 4.
+- Each list can be collapsed; this is remembered per device.
+
+## Picks
+
+1. Up to 3 games are drawn at random from the club's games averaging 3.5 or higher. Unrated games
+   do not take part.
+2. Each gives `average - 2.5` points (1 to 2.5) to every game IGDB lists as similar to it. Points
+   for the same game add up.
+3. Games passing the rules above are ranked by points, then IGDB rating.
+4. If there are fewer than 8, the search continues with games similar to the previous level's, at
+   most 3 levels in total. Closer levels always rank first, and points are passed down.
+
+"Because of" names the drawn games that led to the suggestion.
+
+## Wildcards
+
+The counterweight to Picks.
+
+1. **Pool:** IGDB's 500 highest-rated games among those with 80/100 or more from at least 100
+   ratings, without editions and DLC.
+2. **Familiar genres:** genres on 20% or more of the club's matched games, rated or not. With 5 or
+   fewer games, one appearance is enough.
+3. Games with any familiar genre, with no genre, or already among the Picks are dropped.
+4. 4 are drawn at random, never two with the same first-listed genre.
+
+## Trending
+
+From IGDB's 200 most visited game pages right now, the first 8 that pass the rules.
+
+## Upcoming
+
+Unreleased games with the most IGDB "hypes" (follows before release). A game with only a release
+year shows as "Expected 2027".
+
+## When the lists change
+
+They are fetched when you open the page, and stay until you:
+
+- tap **Shuffle picks and wildcards**, or reload the app,
+- change platforms or undo a hidden game,
+- or the club's matched games change.
+
+A new score alone does not refetch. The server reuses IGDB's answers for up to an hour.
