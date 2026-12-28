@@ -8,7 +8,7 @@ export const PLATFORMS = [
 ];
 
 const LIKED = 3.5;          // lowest average score that counts as liked
-const UNRATED_WEIGHT = 0.5; // the club chose it, but nobody has scored it
+const SEEDS = 3;            // liked games that Picks are based on, drawn at random
 const FREQUENT = 0.2;       // a genre on this share of club games is familiar
 const PICKS = 8;
 const MAX_DEPTH = 3;        // how far picks may walk along "similar games"
@@ -23,7 +23,11 @@ export async function discover(source, club, platforms, hidden = [], random = Ma
   const wanted = (game) => !played.has(game.id) && !blocked.has(game.id)
     && platforms.every((p) => game.platform_ids.includes(p));
 
-  // Level 1: each liked game gives its weight to every game IGDB calls similar to it.
+  const liked = club.filter((g) => g.avg !== null && g.avg >= LIKED);
+  const seeds = [];
+  while (seeds.length < SEEDS && liked.length) seeds.push(...liked.splice(Math.floor(random() * liked.length), 1));
+
+  // Level 1: each of them gives its weight to every game IGDB calls similar to it.
   let level = new Map();
   const give = (id, score, because) => {
     const entry = level.get(id) ?? { score: 0, because: new Set() };
@@ -31,9 +35,8 @@ export async function discover(source, club, platforms, hidden = [], random = Ma
     for (const title of because) entry.because.add(title);
     level.set(id, entry);
   };
-  for (const seed of club) {
-    if (seed.avg !== null && seed.avg < LIKED) continue;
-    const weight = seed.avg === null ? UNRATED_WEIGHT : seed.avg - 2.5; // 3.5 gives 1, 5 gives 2.5
+  for (const seed of seeds) {
+    const weight = seed.avg - 2.5; // 3.5 gives 1, 5 gives 2.5
     for (const id of known.find((g) => g.id === seed.igdb_id)?.similar ?? []) {
       if (!played.has(id)) give(id, weight, [seed.title]);
     }
@@ -96,5 +99,5 @@ export async function discover(source, club, platforms, hidden = [], random = Ma
     // Rounded down to the day, so the answer can be cached.
     optional(() => source.upcoming(Math.floor(now / 86_400_000) * 86_400, platforms)),
   ]);
-  return { picks, wildcards, trending, upcoming };
+  return { seeds: seeds.map((s) => s.title), picks, wildcards, trending, upcoming };
 }

@@ -350,16 +350,16 @@ function discoverSections() {
 
   return [
     filter,
-    games('Picks', 'Similar to games the club liked.', visible(data.picks),
+    games('Picks', 'Similar to up to three games the club liked, drawn at random.', visible(data.picks),
       (g) => `Because of ${g.because.join(', ')}`,
-      data.matched ? 'Nothing found for these platforms.' : 'No matched games yet. Use Change game to match one.'),
+      data.seeds.length ? 'Nothing found for these platforms.' : 'Needs a matched game with an average of 3.5 or higher.'),
     games('Wildcards', 'Acclaimed games outside your usual genres, drawn at random.', visible(data.wildcards),
-      (g) => `${g.genres.map((x) => x.name).join(', ')} · ${Math.round(g.rating)}/100`, 'Nothing found for these platforms.',
-      button('Shuffle wildcards', () => { loadDiscovery(true); render(); })),
+      (g) => `${g.genres.map((x) => x.name).join(', ')} · ${Math.round(g.rating)}/100`, 'Nothing found for these platforms.'),
     games('Trending', 'Most visited on IGDB right now.', visible(data.trending ?? []),
       () => '', data.trending ? 'Nothing found for these platforms.' : 'Unavailable right now.'),
     games('Upcoming', 'The most anticipated unreleased games.', visible(data.upcoming ?? []),
       (g) => expected(g.release), data.upcoming ? 'Nothing found for these platforms.' : 'Unavailable right now.'),
+    button('Shuffle picks and wildcards', () => { loadDiscovery(true); render(); }),
     hiddenSection(),
   ].filter(Boolean);
 }

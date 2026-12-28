@@ -21,9 +21,10 @@ All lists leave out games the club already has or has marked **Don't recommend**
 **Hidden games**), honour the platform filter (a game must be on every marked platform) and use only games matched
 to IGDB.
 
-**Picks.** A game counts as liked when its average score is at least 3.5, or nobody has scored it yet.
-It gives `average - 2.5` points (0.5 if unscored) to each game IGDB lists as similar to it. The 8 with
-the most points are shown; ties go to the higher IGDB rating. If fewer than 8 pass the filters,
+**Picks.** Up to 3 games are drawn at random from those with an average score of 3.5 or higher.
+Each gives `average - 2.5` points to every game IGDB lists as similar to it. The 8 with the most
+points are shown; ties go to the higher IGDB rating.
+If fewer than 8 pass the filters,
 the search continues with games similar to those candidates, at most 3 levels deep. Closer levels
 always rank first, and points are passed down.
 

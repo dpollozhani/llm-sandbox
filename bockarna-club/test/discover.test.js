@@ -16,9 +16,9 @@ test('picks add up weights; wildcards avoid familiar genres and the platform fil
   };
   source.trending = async () => [32, 1, 31, 30];
   source.upcoming = async () => { throw new Error('down'); };
-  const club = [{ igdb_id: 1, title: 'A', avg: 5 }, { igdb_id: 2, title: 'B', avg: null }, { igdb_id: 3, title: 'Bad', avg: 2 }];
+  const club = [{ igdb_id: 1, title: 'A', avg: 5 }, { igdb_id: 2, title: 'B', avg: 3.5 }, { igdb_id: 3, title: 'Bad', avg: 2 }];
   const { picks, wildcards } = await discover(source, club, [6], [], () => 0);
-  assert.deepEqual(picks.map((g) => [g.id, g.score]), [[11, 3], [10, 2.5]]);
+  assert.deepEqual(picks.map((g) => [g.id, g.score]), [[11, 3.5], [10, 2.5]]);
   assert.deepEqual(picks[0].because, ['A', 'B']);
   assert.deepEqual(wildcards.map((g) => g.id), [21, 23]);
 
@@ -54,4 +54,17 @@ test('picks walk further only while too few, at most three levels', async () => 
   asked.length = 0;
   assert.equal((await discover(source, club, [])).picks.length, 8);
   assert.equal(asked.filter((ids) => ids.length).length, 1); // full after level 1
+});
+
+test('picks are based on three random liked games, never unrated or disliked ones', async () => {
+  const source = {
+    related: async (ids) => ids.map((id) => ({ id, similar: [], genres: [] })),
+    byIds: async () => [],
+    acclaimed: async () => [],
+    trending: async () => [],
+    upcoming: async () => [],
+  };
+  const club = [3.5, 5, null, 2, 4, 4.5].map((avg, i) => ({ igdb_id: i + 1, title: `t${i + 1}`, avg }));
+  assert.deepEqual((await discover(source, club, [], [], () => 0)).seeds, ['t1', 't2', 't5']);
+  assert.deepEqual((await discover(source, club, [], [], () => 0.99)).seeds, ['t6', 't5', 't2']);
 });
