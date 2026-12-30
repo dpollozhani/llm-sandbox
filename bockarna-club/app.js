@@ -274,6 +274,7 @@ export function createApp(db, { setupCode, gameSource, push } = {}) {
       );
     });
     changed();
+    notify(req.member, `${req.member.username} added ${game.title} to the shortlist`);
     res.json({ ok: true });
   });
 

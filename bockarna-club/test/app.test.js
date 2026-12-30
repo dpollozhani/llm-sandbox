@@ -122,6 +122,8 @@ test('invite-only club flow', { skip: !url && 'set TEST_DATABASE_URL' }, async (
   await friend('POST', '/api/games', { title: 'b', current: true });
   const after = (await friend('GET', '/api/board')).body;
   assert.deepEqual([after.shortlist.length, after.votes.length], [4, 0]);
+  assert.deepEqual(sent.filter(([, body]) => body.endsWith('to the shortlist')).map(([, body]) => body),
+    ['A', 'B', 'C', 'D', 'E'].map((t) => `pal added ${t} to the shortlist`));
   sent.length = 4;
 
   const pal = board.members.find((m) => m.username === 'pal');
