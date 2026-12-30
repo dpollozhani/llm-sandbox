@@ -18,6 +18,7 @@ const VISITS = 1;           // PopScore primitives: IGDB page visits
 const STEAM_PEAK = 5;       // and Steam 24h peak players
 const STEAM_WEIGHT = 0.6;   // for games with a Steam figure; page visits make up the rest
 const YEAR = 31_557_600;    // seconds
+const SOON_DAYS = 60;
 
 // club: [{ igdb_id, title, avg }], where avg is null for an unrated game.
 export async function discover(source, club, platforms, hidden = [], random = Math.random, now = Date.now()) {
@@ -94,7 +95,11 @@ export async function discover(source, club, platforms, hidden = [], random = Ma
       return null;
     }
   };
-  const [trending, upcoming] = await Promise.all([
+  // Rounded down to the day, so the answers can be cached.
+  const today = Math.floor(now / 86_400_000) * 86_400;
+  // IGDB dates a game with only a release year as 31 December, which says nothing about "soon".
+  const yearOnly = (g) => new Date(g.release * 1000).toISOString().slice(5, 10) === '12-31';
+  const [trending, upcoming, soon] = await Promise.all([
     optional(async () => {
       // The top of either ranking is a candidate. Both figures are then looked up for every
       // candidate, so that a game's Steam peak counts wherever it stands on Steam.
@@ -113,8 +118,8 @@ export async function discover(source, club, platforms, hidden = [], random = Ma
       };
       return (await source.byIds(ids, platforms)).sort((a, b) => score(b) - score(a));
     }),
-    // Rounded down to the day, so the answer can be cached.
-    optional(() => source.upcoming(Math.floor(now / 86_400_000) * 86_400, platforms)),
+    optional(() => source.upcoming(today, platforms)),
+    optional(async () => (await source.upcoming(today, platforms, today + SOON_DAYS * 86_400)).filter((g) => !yearOnly(g))),
   ]);
-  return { seeds: seeds.map((s) => s.title), picks, wildcards, trending, upcoming };
+  return { seeds: seeds.map((s) => s.title), picks, wildcards, trending, upcoming, soon };
 }

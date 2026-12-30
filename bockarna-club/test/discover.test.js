@@ -95,3 +95,20 @@ test('trending weighs Steam where there is a figure and ranks old games down', a
   release[1] = release[2];
   assert.deepEqual(await trending(), [1, 2, 3]);
 });
+
+test('soon asks for the next 60 days and drops year-only dates', async () => {
+  const now = Date.UTC(2026, 11, 1, 15);
+  const at = (...date) => Date.UTC(...date) / 1000;
+  const asked = [];
+  const source = {
+    popular: async () => [],
+    acclaimed: async () => [],
+    upcoming: async (after, platforms, before) => {
+      asked.push([after, before]);
+      return [game(1, 1, { release: at(2026, 11, 31) }), game(2, 1, { release: at(2027, 0, 15) })];
+    },
+  };
+  const { upcoming, soon } = await discover(source, [], [], [], Math.random, now);
+  assert.deepEqual([upcoming.map((g) => g.id), soon.map((g) => g.id)], [[1, 2], [2]]);
+  assert.deepEqual(asked, [[at(2026, 11, 1), undefined], [at(2026, 11, 1), at(2027, 0, 30)]]);
+});

@@ -345,8 +345,11 @@ function discoverSections() {
   const visible = (items) => items.filter((g) => !hidden.has(g.id));
   const games = (title, help, items, note, empty, ...extra) => collapsible(title,
     h('p', { className: 'meta', textContent: help }),
-    items.length ? h('ul', { className: 'suggestions' }, items.map((g) => suggestion(g, note(g)))) : h('p', { textContent: empty }),
-    ...extra);
+    ...extra,
+    items.length ? h('ul', { className: 'suggestions' }, items.map((g) => suggestion(g, note(g)))) : h('p', { textContent: empty }));
+
+  const soonOnly = !!localStorage.getItem('soon');
+  const upcoming = soonOnly ? data.soon : data.upcoming;
 
   return [
     filter,
@@ -357,8 +360,16 @@ function discoverSections() {
       (g) => `${g.genres.map((x) => x.name).join(', ')} · ${Math.round(g.rating)}/100`, 'Nothing found for these platforms.'),
     games('Trending', 'Popular on IGDB and Steam right now, newer games first in line.', visible(data.trending ?? []),
       () => '', data.trending ? 'Nothing found for these platforms.' : 'Unavailable right now.'),
-    games('Upcoming', 'The most anticipated unreleased games.', visible(data.upcoming ?? []),
-      (g) => expected(g.release), data.upcoming ? 'Nothing found for these platforms.' : 'Unavailable right now.'),
+    games('Upcoming', 'The most anticipated unreleased games.', visible(upcoming ?? []),
+      (g) => expected(g.release), upcoming ? 'Nothing found for these platforms.' : 'Unavailable right now.',
+      h('div', { className: 'row' }, [['Any date', false], ['Next 60 days', true]].map(([label, value]) => {
+        const el = button(label, () => {
+          localStorage.setItem('soon', value ? '1' : '');
+          render();
+        }, 'small chip');
+        el.ariaPressed = String(soonOnly === value);
+        return el;
+      }))),
     button('Shuffle picks and wildcards', () => { loadDiscovery(true); render(); }),
     hiddenSection(),
   ].filter(Boolean);

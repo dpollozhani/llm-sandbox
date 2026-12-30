@@ -53,6 +53,9 @@ Built from two IGDB PopScore signals, updated by IGDB every 24 hours: **page vis
 Unreleased games with the most IGDB "hypes" (follows before release). A game with only a release
 year shows as "Expected 2027".
 
+**Next 60 days** shows only games releasing within 60 days, ordered the same way. Games dated 31
+December are left out there, since that is how IGDB marks a game with only a release year.
+
 ## When the lists change
 
 They are fetched when you open the page, and stay until you:

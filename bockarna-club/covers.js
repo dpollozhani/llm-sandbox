@@ -68,8 +68,8 @@ export function createGameSource({ clientId, clientSecret, fetch = globalThis.fe
     // The same primitive for particular games, highest first. Games without a figure are missing.
     popularity: (type, ids) => cached(`fields game_id; where popularity_type = ${Number(type)} & game_id = ${list(ids.slice(0, 500))}; sort value desc; limit 500;`,
       async (body) => (await call('popularity_primitives', body)).map((p) => p.game_id)),
-    // Unreleased games that most people are waiting for. `after` is a Unix time.
-    upcoming: (after, platforms) => cached(`${DETAILS} where first_release_date > ${Number(after)} & hypes > 0 & parent_game = null & version_parent = null${on(platforms)}; sort hypes desc; limit 50;`),
+    // Unreleased games that most people are waiting for. `after` and `before` are Unix times.
+    upcoming: (after, platforms, before) => cached(`${DETAILS} where first_release_date > ${Number(after)}${before ? ` & first_release_date <= ${Number(before)}` : ''} & hypes > 0 & parent_game = null & version_parent = null${on(platforms)}; sort hypes desc; limit 50;`),
     get: async (id) => (await query(`where id = ${Number(id)}; ${FIELDS}`))[0] ?? null,
   };
 }
