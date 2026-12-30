@@ -64,6 +64,9 @@ test('invite-only club flow', { skip: !url && 'set TEST_DATABASE_URL' }, async (
   assert.equal((await admin('POST', '/api/subscription', device)).status, 200);
 
   await friend('POST', '/api/games', { title: 'Doom', current: true });
+  assert.equal((await friend('POST', '/api/games', { title: 'Quake', current: true })).status, 409);
+  const first = (await friend('GET', '/api/board')).body.games[0];
+  await friend('POST', `/api/games/${first.id}/finish`);
   await friend('POST', '/api/games', { title: 'Quake', current: true });
   let board = (await friend('GET', '/api/board')).body;
   const [quake] = board.games.filter((g) => g.is_current);
@@ -90,7 +93,7 @@ test('invite-only club flow', { skip: !url && 'set TEST_DATABASE_URL' }, async (
   // The admin hears about what the friend did, never about their own note.
   await new Promise((r) => setTimeout(r, 200));
   assert.deepEqual(sent.map(([, body]) => body), [
-    'pal set the current game: Doom', 'pal switched the game: Doom → Quake', 'pal rated Quake 4/5',
+    'pal set the current game: Doom', 'pal finished Doom', 'pal set the current game: Quake', 'pal rated Quake 4/5',
   ]);
 
   assert.equal((await friend('POST', '/api/hidden', { title: 'x' })).status, 400);
@@ -114,10 +117,12 @@ test('invite-only club flow', { skip: !url && 'set TEST_DATABASE_URL' }, async (
   assert.deepEqual((await friend('GET', '/api/board')).body.votes.map((v) => v.shortlist_id), [b.id, b.id]);
   await friend('DELETE', '/api/vote');
   assert.equal((await friend('GET', '/api/board')).body.votes.length, 1);
+  assert.equal((await friend('POST', '/api/games', { title: 'b', current: true })).status, 409);
+  await friend('POST', `/api/games/${quake.id}/finish`);
   await friend('POST', '/api/games', { title: 'b', current: true });
   const after = (await friend('GET', '/api/board')).body;
   assert.deepEqual([after.shortlist.length, after.votes.length], [4, 0]);
-  sent.length = 3;
+  sent.length = 4;
 
   const pal = board.members.find((m) => m.username === 'pal');
   const reset = (await admin('POST', `/api/members/${pal.id}/reset`)).body.token;

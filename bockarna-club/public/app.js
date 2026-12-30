@@ -202,8 +202,8 @@ function currentSection(game) {
       }), deleteGame(game)),
       changeGame(game),
     ] : h('p', { textContent: 'INSERT COIN: no current game. Pick one!' }),
-    h('p', { className: 'meta', textContent: game ? 'Switch game (the current one moves to the log):' : '' }),
-    form({}, async (v) => {
+    // A new game can only be started once the current one is finished.
+    !game && form({}, async (v) => {
       await api('POST', '/games', { ...withPick('new', v), current: true });
       forget('new');
     }, titleFields('new'), submitButton('Set current'), matchList('new')));
@@ -312,6 +312,7 @@ function shortlistSection() {
   return h('section', {},
     h('h2', { textContent: `Next game shortlist (${items.length}/5)` }),
     h('p', { className: 'meta', textContent: 'One vote each. Tap your vote again to take it back.' }),
+    current && items.length > 0 && h('p', { className: 'meta', textContent: `Finish "${current.title}" before starting the next game.` }),
     !items.length && h('p', { textContent: 'Nothing yet. Add a game below or from Discover.' }),
     h('ul', { className: 'suggestions' }, items.map((item) => {
       const names = voters(item);
@@ -326,8 +327,8 @@ function shortlistSection() {
         h('p', { className: 'meta', textContent: [item.platform, `added by ${name(item.added_by)}`].filter(Boolean).join(' · ') }),
         names.length > 0 && h('p', { textContent: `Votes: ${names.join(', ')}` }),
         h('div', { className: 'row' }, vote,
-          button('Play this', async () => {
-            if (!confirm(`Make "${item.title}" the current game?${current ? ` "${current.title}" moves to the log.` : ''} Votes are reset.`)) return;
+          !current && button('Play this', async () => {
+            if (!confirm(`Make "${item.title}" the current game? Votes are reset.`)) return;
             await api('POST', '/games', { title: item.title, platform: item.platform, igdb_id: item.igdb_id ?? undefined, current: true });
             location.hash = '';
             await refresh();

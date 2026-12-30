@@ -6,8 +6,8 @@ Changes show up live for everyone who has the app open.
 
 There is at most one current game.
 
-- **Set current** adds a game and makes it current. The previous one moves to the log.
-- **Finish game** moves it to the log without picking a new one.
+- **Set current** adds a game and makes it current. It is only offered when there is none.
+- **Finish game** moves the current game to the log. A new one can be started only after that.
 
 ## Scores, hours and notes
 

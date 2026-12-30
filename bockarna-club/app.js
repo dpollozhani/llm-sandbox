@@ -356,18 +356,18 @@ export function createApp(db, { setupCode, gameSource, push } = {}) {
     res.json({ ok: true });
   });
 
-  // Adds a game, either as the new current one (the old one moves to the log) or straight to the log.
+  // Adds a game, either as the current one (only when there is none) or straight to the log.
   api.post('/games', async (req, res) => {
     const platform = text(req.body.platform, 'Platform', 40, false);
     const current = req.body.current === true;
     const started = date(req.body.started_on, 'Start date');
     const ended = current ? null : date(req.body.ended_on, 'End date');
     const game = await chosenGame(req.body);
-    const previous = await transaction(db, async (tx) => {
+    await transaction(db, async (tx) => {
       await tx.query('LOCK TABLE games IN EXCLUSIVE MODE');
-      const old = current ? (await tx.query(
-        'UPDATE games SET is_current = false, ended_on = CURRENT_DATE WHERE is_current RETURNING title',
-      )).rows[0]?.title : null;
+      if (current && (await tx.query('SELECT 1 FROM games WHERE is_current')).rowCount) {
+        fail(409, 'Finish the current game first.');
+      }
       await tx.query(
         `INSERT INTO games (title, platform, is_current, started_on, ended_on, cover_url, igdb_id)
          VALUES ($1, $2, $3, COALESCE($4::date, CASE WHEN $3 THEN CURRENT_DATE END), $5, $6, $7)`,
@@ -380,13 +380,10 @@ export function createApp(db, { setupCode, gameSource, push } = {}) {
         );
         if (rowCount) await tx.query('DELETE FROM votes');
       }
-      return old;
     });
     changed();
     const { username } = req.member;
-    notify(req.member, !current ? `${username} added ${game.title} to the log`
-      : previous ? `${username} switched the game: ${previous} → ${game.title}`
-        : `${username} set the current game: ${game.title}`);
+    notify(req.member, current ? `${username} set the current game: ${game.title}` : `${username} added ${game.title} to the log`);
     res.json({ ok: true });
   });
 
