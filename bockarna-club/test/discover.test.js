@@ -21,7 +21,7 @@ test('picks add up weights; wildcards avoid familiar genres and the platform fil
   const { picks, wildcards } = await discover(source, club, [6], [], () => 0);
   assert.deepEqual(picks.map((g) => [g.id, g.score]), [[11, 3.5], [10, 2.5]]);
   assert.deepEqual(picks[0].because, ['A', 'B']);
-  assert.deepEqual(wildcards.map((g) => g.id), [21, 23]);
+  assert.deepEqual(wildcards.map((g) => g.id), [21, 23, 22]); // 22 is a spare
 
   // Trending keeps IGDB's order and skips games the club has; a failing list does not break the page.
   const current = await discover(source, club, [6], [31], () => 0);
@@ -54,7 +54,7 @@ test('picks walk further only while too few, at most three levels', async () => 
 
   similar[1] = [10, 11, 12, 13, 14, 15, 16, 17];
   asked.length = 0;
-  assert.equal((await discover(source, club, [])).picks.length, 8);
+  assert.equal((await discover(source, club, [])).picks.length, 8); // no spares to add here
   assert.equal(asked.filter((ids) => ids.length).length, 1); // full after level 1
 });
 
@@ -111,4 +111,19 @@ test('soon asks for the next 60 days and drops year-only dates', async () => {
   const { upcoming, soon } = await discover(source, [], [], [], Math.random, now);
   assert.deepEqual([upcoming.map((g) => g.id), soon.map((g) => g.id)], [[1, 2], [2]]);
   assert.deepEqual(asked, [[at(2026, 11, 1), undefined], [at(2026, 11, 1), at(2027, 0, 30)]]);
+});
+
+test('wildcards keep half-unfamiliar games, give spares and leave seen ones for last', async () => {
+  const mixed = (id, ...genres) => game(id, 1, { genres: genres.map((g) => ({ id: g })) });
+  const source = {
+    related: async () => [{ id: 1, similar: [], genres: [{ id: 100 }] }],
+    byIds: async () => [],
+    popular: async () => [],
+    upcoming: async () => [],
+    acclaimed: async () => [mixed(10, 100), mixed(11, 100, 200), mixed(12, 100, 101, 100), mixed(13, 200), mixed(14, 200), mixed(15, 300)],
+  };
+  const club = [{ igdb_id: 1, title: 'A', avg: null }];
+  const ids = async (seen) => (await discover(source, club, [], [], () => 0, Date.now(), seen)).wildcards.map((g) => g.id);
+  assert.deepEqual(await ids([]), [11, 15, 13, 14]); // new genres first, then repeats
+  assert.deepEqual(await ids([11, 15]), [13, 14, 15, 11]);
 });

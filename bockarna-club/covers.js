@@ -29,6 +29,14 @@ export function createGameSource({ clientId, clientSecret, fetch = globalThis.fe
     return res.json();
   };
 
+  // IGDB allows four requests a second.
+  let free = 0;
+  const throttle = async () => {
+    const wait = Math.max(0, free - Date.now());
+    free = Date.now() + wait + 260;
+    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+  };
+
   const call = async (endpoint, body) => {
     if (Date.now() >= expires) {
       const data = await request('https://id.twitch.tv/oauth2/token', {
@@ -37,6 +45,7 @@ export function createGameSource({ clientId, clientSecret, fetch = globalThis.fe
       token = data.access_token;
       expires = Date.now() + (data.expires_in - 60) * 1000;
     }
+    await throttle();
     return request(`https://api.igdb.com/v4/${endpoint}`, {
       headers: { 'Client-ID': clientId, Authorization: `Bearer ${token}` },
       body,
@@ -60,16 +69,16 @@ export function createGameSource({ clientId, clientSecret, fetch = globalThis.fe
     search: (title) => query(`search "${title.replace(/["\\]/g, ' ')}"; ${FIELDS} limit 8;`),
     related: (ids) => cached(`fields similar_games, genres.name; where id = ${list(ids)}; limit 500;`),
     byIds: (ids, platforms) => cached(`${DETAILS} where id = ${list(ids.slice(0, 500))}${on(platforms)}; limit 500;`),
-    // Well rated by many people; editions and DLC are left out.
-    acclaimed: (platforms) => cached(`${DETAILS} where total_rating >= 80 & total_rating_count >= 100 & parent_game = null & version_parent = null${on(platforms)}; sort total_rating desc; limit 500;`),
-    // Game ids ranked highest first on one of IGDB's PopScore primitives.
-    popular: (type) => cached(`fields game_id; where popularity_type = ${Number(type)}; sort value desc; limit 200;`,
-      async (body) => (await call('popularity_primitives', body)).map((p) => p.game_id)),
-    // The same primitive for particular games, highest first. Games without a figure are missing.
-    popularity: (type, ids) => cached(`fields game_id; where popularity_type = ${Number(type)} & game_id = ${list(ids.slice(0, 500))}; sort value desc; limit 500;`,
-      async (body) => (await call('popularity_primitives', body)).map((p) => p.game_id)),
-    // Unreleased games that most people are waiting for. `after` and `before` are Unix times.
-    upcoming: (after, platforms, before) => cached(`${DETAILS} where first_release_date > ${Number(after)}${before ? ` & first_release_date <= ${Number(before)}` : ''} & hypes > 0 & parent_game = null & version_parent = null${on(platforms)}; sort hypes desc; limit 50;`),
+    // Well rated games, editions and DLC left out. Read in pages of 500, the most IGDB returns at once.
+    acclaimed: async (platforms) => {
+      const games = [];
+      for (let offset = 0; offset < 2000; offset += 500) {
+        const page = await cached(`${DETAILS} where total_rating >= 75 & total_rating_count >= 50 & parent_game = null & version_parent = null${on(platforms)}; sort total_rating desc; limit 500; offset ${offset};`);
+        games.push(...page);
+        if (page.length < 500) break;
+      }
+      return games;
+    },
     get: async (id) => (await query(`where id = ${Number(id)}; ${FIELDS}`))[0] ?? null,
   };
 }

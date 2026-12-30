@@ -249,7 +249,8 @@ export function createApp(db, { setupCode, gameSource, push } = {}) {
        LEFT JOIN ratings r ON r.game_id = g.id WHERE g.igdb_id IS NOT NULL GROUP BY g.id`,
     );
     const hidden = (await db.query('SELECT igdb_id FROM hidden_games')).rows.map((r) => r.igdb_id);
-    const found = await askSource(() => discover(gameSource, rows, platforms, hidden));
+    const seen = String(req.query.seen ?? '').split(',').map(Number).filter(Boolean);
+    const found = await askSource(() => discover(gameSource, rows, platforms, hidden, Math.random, Date.now(), seen));
     res.json({ enabled: true, platforms: PLATFORMS, matched: rows.length, ...found });
   });
 

@@ -9,7 +9,7 @@ for Picks and the familiar genres, games matched to IGDB.
 - Games marked **Don't recommend** are left out, for everyone. Undo under **Hidden games**.
 - **Platforms:** with nothing marked, all platforms count. Otherwise a game must be available on
   **every** marked platform. The choice is remembered per device.
-- Each list shows at most 8 games, wildcards at most 4.
+- Each list shows at most 8 games, wildcards at most 4. Hiding one brings in the next.
 - Each list can be collapsed; this is remembered per device.
 
 ## Picks
@@ -28,12 +28,14 @@ for Picks and the familiar genres, games matched to IGDB.
 
 The counterweight to Picks.
 
-1. **Pool:** IGDB's 500 highest-rated games among those with 80/100 or more from at least 100
-   ratings, without editions and DLC.
+1. **Pool:** IGDB games rated 75/100 or more from at least 50 ratings, without editions and DLC,
+   up to the 2000 highest rated.
 2. **Familiar genres:** genres on 20% or more of the club's matched games, rated or not. With 5 or
    fewer games, one appearance is enough.
-3. Games with any familiar genre, with no genre, or already among the Picks are dropped.
-4. 4 are drawn at random, never two with the same first-listed genre.
+3. A game stays if at least half of its genres are not familiar. Games with no genre, and Picks,
+   are dropped.
+4. 4 are drawn at random, each with a different unfamiliar genre while possible. Wildcards you have
+   seen lately (up to 100, per device) are drawn again only when nothing else is left.
 
 ## Trending
 

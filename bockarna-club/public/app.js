@@ -273,7 +273,10 @@ function loadDiscovery(force) {
   const request = discovery = { key, data: discovery?.data, loading: true };
   quietly(async () => {
     try {
-      request.data = await api('GET', `/discover?platforms=${platforms}`);
+      const seen = JSON.parse(localStorage.getItem('seenWildcards') || '[]');
+      request.data = await api('GET', `/discover?platforms=${platforms}&seen=${seen.join(',')}`);
+      const shown = (request.data.wildcards ?? []).slice(0, 4).map((g) => g.id);
+      localStorage.setItem('seenWildcards', JSON.stringify([...seen.filter((id) => !shown.includes(id)), ...shown].slice(-100)));
     } finally {
       request.loading = false;
       if (discovery === request && location.hash === '#discover') render();
@@ -406,7 +409,8 @@ function discoverSections() {
 
   // Also drops games hidden since the list was fetched, by anyone.
   const hidden = new Set(board.hidden.map((g) => g.igdb_id));
-  const visible = (items) => items.filter((g) => !hidden.has(g.id));
+  // The server sends spares, so a hidden game's place is taken by the next one.
+  const visible = (items, size = 8) => items.filter((g) => !hidden.has(g.id)).slice(0, size);
   const games = (title, help, items, note, empty, ...extra) => collapsible(title,
     h('p', { className: 'meta', textContent: help }),
     ...extra,
@@ -420,7 +424,7 @@ function discoverSections() {
     games('Picks', 'Similar to up to three games the club liked, drawn at random.', visible(data.picks),
       (g) => `Because of ${g.because.join(', ')}`,
       data.seeds.length ? 'Nothing found for these platforms.' : 'Needs a matched game with an average of 3.5 or higher.'),
-    games('Wildcards', 'Acclaimed games outside your usual genres, drawn at random.', visible(data.wildcards),
+    games('Wildcards', 'Acclaimed games outside your usual genres, drawn at random.', visible(data.wildcards, 4),
       (g) => `${g.genres.map((x) => x.name).join(', ')} · ${Math.round(g.rating)}/100`, 'Nothing found for these platforms.'),
     games('Trending', 'Popular on IGDB and Steam right now, newer games first in line.', visible(data.trending ?? []),
       () => '', data.trending ? 'Nothing found for these platforms.' : 'Unavailable right now.'),
