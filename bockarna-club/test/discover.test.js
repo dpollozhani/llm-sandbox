@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { discover } from '../discover.js';
+import { createGameSource } from '../covers.js';
 
 const game = (id, genre, extra = {}) => ({ id, name: `g${id}`, genres: [{ id: genre, name: `n${genre}` }], platform_ids: [6], rating: 90, ...extra });
 
@@ -126,4 +127,17 @@ test('wildcards keep half-unfamiliar games, give spares and leave seen ones for 
   const ids = async (seen) => (await discover(source, club, [], [], () => 0, Date.now(), seen)).wildcards.map((g) => g.id);
   assert.deepEqual(await ids([]), [11, 15, 13, 14]); // new genres first, then repeats
   assert.deepEqual(await ids([11, 15]), [13, 14, 15, 11]);
+});
+
+// Stand-ins for the whole source hide a method missing from the real one, so here only the network is faked.
+test('the real game source serves every list', async () => {
+  const fetch = async (url) => ({
+    ok: true,
+    json: async () => (url.includes('twitch') ? { access_token: 't', expires_in: 3600 }
+      : url.includes('popularity') ? [{ game_id: 5 }]
+        : [{ id: 5, name: 'x', first_release_date: 1_800_000_000, genres: [{ id: 9 }], similar_games: [5] }]),
+  });
+  const source = createGameSource({ clientId: 'a', clientSecret: 'b', fetch });
+  const lists = await discover(source, [{ igdb_id: 1, title: 'A', avg: 5 }], [], [], () => 0, Date.UTC(2026, 11, 1));
+  for (const name of ['trending', 'upcoming', 'soon']) assert.equal(lists[name]?.length, 1, name);
 });
