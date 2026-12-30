@@ -12,7 +12,7 @@
 
 The bell in the header turns them on (🔔) or off (🔕) for the device.
 
-Other members are notified when a game is added or finished, when a game is put on the shortlist, and when someone scores the
+Other members are notified when a game is added or finished, when a game is put on the shortlist or voted for, and when someone scores the
 current game or writes a note on it. You are not notified of your own actions. Saving only hours, or
 the same score again, sends nothing.
 

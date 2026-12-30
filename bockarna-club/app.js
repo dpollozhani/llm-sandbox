@@ -285,6 +285,7 @@ export function createApp(db, { setupCode, gameSource, push } = {}) {
   });
 
   api.put('/shortlist/:id/vote', async (req, res) => {
+    const before = (await db.query('SELECT shortlist_id FROM votes WHERE member_id = $1', [req.member.id])).rows[0]?.shortlist_id;
     const { rowCount } = await db.query(
       `INSERT INTO votes SELECT $1, id FROM shortlist WHERE id = $2
        ON CONFLICT (member_id) DO UPDATE SET shortlist_id = excluded.shortlist_id`,
@@ -292,6 +293,12 @@ export function createApp(db, { setupCode, gameSource, push } = {}) {
     );
     if (!rowCount) fail(404, 'That game is no longer on the shortlist.');
     changed();
+    const itemId = id(req.params.id);
+    // Voting for the same game again is not news.
+    if (before !== itemId) {
+      const { title } = (await db.query('SELECT title FROM shortlist WHERE id = $1', [itemId])).rows[0] ?? {};
+      if (title) notify(req.member, `${req.member.username} voted for ${title}`);
+    }
     res.json({ ok: true });
   });
 

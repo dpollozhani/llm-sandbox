@@ -115,7 +115,11 @@ test('invite-only club flow', { skip: !url && 'set TEST_DATABASE_URL' }, async (
   await friend('PUT', `/api/shortlist/${b.id}/vote`);
   await admin('PUT', `/api/shortlist/${b.id}/vote`);
   assert.deepEqual((await friend('GET', '/api/board')).body.votes.map((v) => v.shortlist_id), [b.id, b.id]);
+  await friend('PUT', `/api/shortlist/${b.id}/vote`); // the same again
   await friend('DELETE', '/api/vote');
+  await new Promise((r) => setTimeout(r, 200));
+  assert.deepEqual(sent.map(([, body]) => body).filter((body) => body.includes('voted')),
+    ['pal voted for A', 'pal voted for B']);
   assert.equal((await friend('GET', '/api/board')).body.votes.length, 1);
   assert.equal((await friend('POST', '/api/games', { title: 'b', current: true })).status, 409);
   await friend('POST', `/api/games/${quake.id}/finish`);

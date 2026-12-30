@@ -12,4 +12,7 @@ Candidates for the next game, voted on by the members.
 - **Play this** makes the game current. It is only offered once the current game is finished. Whenever a shortlisted game becomes current, also from the
   board, it leaves the shortlist and all votes are reset.
 
+Others are [notified](app.md#notifications) when a game is added or voted for, but not when a vote is
+taken back.
+
 Voting is advisory: nothing is picked automatically.
