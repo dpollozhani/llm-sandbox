@@ -13,7 +13,7 @@ const sent = [];
 before(async () => {
   if (!url) return;
   const clean = await openDb(url);
-  await clean.query('DROP TABLE IF EXISTS hidden_games, subscriptions, vapid, notes, ratings, games, sessions, invites, members');
+  await clean.query('DROP TABLE IF EXISTS votes, shortlist, hidden_games, subscriptions, vapid, notes, ratings, games, sessions, invites, members');
   await clean.end();
   db = await openDb(url);
   const doom = { id: 7, name: 'DOOM', year: 1993, platforms: ['PC'], cover_url: 'https://images.igdb.com/d.jpg' };
@@ -99,6 +99,26 @@ test('invite-only club flow', { skip: !url && 'set TEST_DATABASE_URL' }, async (
   await admin('DELETE', '/api/hidden/7');
   assert.deepEqual((await admin('GET', '/api/board')).body.hidden, []);
 
+  // Shortlist: five games at most, one vote each, and playing one resets the vote.
+  const add = (who, title) => who('POST', '/api/shortlist', { title });
+  assert.equal((await friend('POST', '/api/shortlist', { igdb_id: 7 })).status, 409); // being played
+  for (const title of ['A', 'B', 'C', 'D', 'E']) assert.equal((await add(friend, title)).status, 200);
+  assert.equal((await add(friend, 'a')).status, 409);
+  const full = await add(admin, 'F');
+  assert.equal(full.status, 409);
+  assert.match(full.body.error, /full/);
+  const [a, b] = (await friend('GET', '/api/board')).body.shortlist;
+  await friend('PUT', `/api/shortlist/${a.id}/vote`);
+  await friend('PUT', `/api/shortlist/${b.id}/vote`);
+  await admin('PUT', `/api/shortlist/${b.id}/vote`);
+  assert.deepEqual((await friend('GET', '/api/board')).body.votes.map((v) => v.shortlist_id), [b.id, b.id]);
+  await friend('DELETE', '/api/vote');
+  assert.equal((await friend('GET', '/api/board')).body.votes.length, 1);
+  await friend('POST', '/api/games', { title: 'b', current: true });
+  const after = (await friend('GET', '/api/board')).body;
+  assert.deepEqual([after.shortlist.length, after.votes.length], [4, 0]);
+  sent.length = 3;
+
   const pal = board.members.find((m) => m.username === 'pal');
   const reset = (await admin('POST', `/api/members/${pal.id}/reset`)).body.token;
   assert.equal((await stranger('POST', '/api/invite/accept', { token: reset, password: 'newpassword1' })).status, 200);
@@ -130,7 +150,7 @@ test('game source maps results, reuses the token and cannot be broken out of', a
 test('old 1-10 ratings are converted once', { skip: !url && 'set TEST_DATABASE_URL' }, async () => {
   const old = await openDb(url);
   await old.query(`
-    DROP TABLE hidden_games, subscriptions, vapid, notes, ratings, games, sessions, invites, members;
+    DROP TABLE votes, shortlist, hidden_games, subscriptions, vapid, notes, ratings, games, sessions, invites, members;
     CREATE TABLE ratings (game_id INT, member_id INT, score INT CHECK (score BETWEEN 1 AND 10), hours NUMERIC);
     INSERT INTO ratings (member_id, score) VALUES (1, 1), (2, 7), (3, 10), (4, NULL);
   `);
@@ -138,7 +158,7 @@ test('old 1-10 ratings are converted once', { skip: !url && 'set TEST_DATABASE_U
   await (await openDb(url)).end(); // a restart must not halve them again
   const { rows } = await old.query('SELECT score, score_out_of_10 AS was FROM ratings ORDER BY member_id');
   assert.deepEqual(rows.map((r) => [r.was, r.score]), [[1, 1], [7, 4], [10, 5], [null, null]]);
-  await old.query('DROP TABLE hidden_games, subscriptions, vapid, notes, ratings, games, sessions, invites, members');
+  await old.query('DROP TABLE votes, shortlist, hidden_games, subscriptions, vapid, notes, ratings, games, sessions, invites, members');
   await old.end();
 });
 
@@ -146,7 +166,7 @@ test('push keys survive restarts and only real push services are accepted', { sk
   const fresh = await openDb(url);
   const first = await createPush(fresh, 'https://club.example');
   assert.equal((await createPush(fresh, 'https://club.example')).publicKey, first.publicKey);
-  await fresh.query('DROP TABLE hidden_games, subscriptions, vapid, notes, ratings, games, sessions, invites, members');
+  await fresh.query('DROP TABLE votes, shortlist, hidden_games, subscriptions, vapid, notes, ratings, games, sessions, invites, members');
   await fresh.end();
   assert.ok(isPushEndpoint('https://fcm.googleapis.com/fcm/send/x'));
   for (const bad of ['http://web.push.apple.com/x', 'https://push.apple.com.evil.test/x', 'https://localhost/x', 'nonsense']) {

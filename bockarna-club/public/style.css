@@ -83,3 +83,6 @@ button.chip[aria-pressed="true"] { color: var(--bg); background: var(--cyan); bo
 section > details > summary h2 { display: inline; margin-left: .4rem; }
 section > details > summary { color: var(--yellow); }
 section > details[open] > summary { margin-bottom: 1rem; }
+button.icon { font-size: .8rem; }
+button:disabled { cursor: default; opacity: .6; }
+button:disabled:hover { background: transparent; color: var(--dim); }

@@ -38,8 +38,15 @@ function showError(err) {
   errorBox.hidden = !err;
 }
 
-async function act(fn) {
-  try { showError(); await fn(); } catch (err) { showError(err); }
+// For work the app starts on its own: it must not clear a message the member has yet to read.
+async function quietly(fn) {
+  try { await fn(); } catch (err) { showError(err); }
+}
+
+// For something the member did.
+function act(fn) {
+  showError();
+  return quietly(fn);
 }
 
 // A form field. Its value survives redraws until the form is submitted.
@@ -139,7 +146,7 @@ function titleInput(p) {
     const q = input.value.trim();
     if (q.length < 2) return;
     // Waits for a pause in typing before searching.
-    timers.set(p, setTimeout(() => act(async () => {
+    timers.set(p, setTimeout(() => quietly(async () => {
       const { results, enabled } = await api('GET', `/search?q=${encodeURIComponent(q)}`);
       if (drafts.get(`${p}:title`)?.trim() !== q || !enabled) return; // outdated answer, or search is off
       matches.set(p, results);
@@ -264,7 +271,7 @@ function loadDiscovery(force) {
   const key = `${platforms}|${board.games.map((g) => g.igdb_id).filter(Boolean).sort()}`;
   if (!force && discovery?.key === key) return;
   const request = discovery = { key, data: discovery?.data, loading: true };
-  act(async () => {
+  quietly(async () => {
     try {
       request.data = await api('GET', `/discover?platforms=${platforms}`);
     } finally {
@@ -281,15 +288,71 @@ function expected(release) {
   return `Expected ${month === 11 && day === 31 ? date.getUTCFullYear() : date.toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: 'UTC' })}`;
 }
 
+const shortlisted = (igdbId, title) => board.shortlist.some((s) => (igdbId && s.igdb_id === igdbId) || s.title.toLowerCase() === title.toLowerCase());
+
+function shortlistIcon(g) {
+  const on = shortlisted(g.id, g.name);
+  const label = on ? 'On the shortlist' : 'Add to shortlist';
+  const el = button(on ? '✓' : '➕', async () => {
+    await api('POST', '/shortlist', { igdb_id: g.id });
+    await refresh();
+  }, 'small icon');
+  el.disabled = on;
+  el.title = label;
+  el.ariaLabel = `${label}: ${g.name}`;
+  return el;
+}
+
+function shortlistSection() {
+  const voters = (item) => board.votes.filter((v) => v.shortlist_id === item.id).map((v) => name(v.member_id));
+  const mine = board.votes.find((v) => v.member_id === board.me.id)?.shortlist_id;
+  const current = board.games.find((g) => g.is_current);
+  const items = [...board.shortlist].sort((a, b) => voters(b).length - voters(a).length || a.id - b.id);
+
+  return h('section', {},
+    h('h2', { textContent: `Next game shortlist (${items.length}/5)` }),
+    h('p', { className: 'meta', textContent: 'One vote each. Tap your vote again to take it back.' }),
+    !items.length && h('p', { textContent: 'Nothing yet. Add a game below or from Discover.' }),
+    h('ul', { className: 'suggestions' }, items.map((item) => {
+      const names = voters(item);
+      const vote = button(`▲ ${names.length}`, async () => {
+        await (mine === item.id ? api('DELETE', '/vote') : api('PUT', `/shortlist/${item.id}/vote`));
+        await refresh();
+      }, 'chip');
+      vote.ariaPressed = String(mine === item.id);
+      vote.ariaLabel = `Vote for ${item.title}, ${names.length} votes`;
+      return h('li', {}, cover(item) || h('span', { className: 'cover' }), h('div', {},
+        h('span', { textContent: item.title }),
+        h('p', { className: 'meta', textContent: [item.platform, `added by ${name(item.added_by)}`].filter(Boolean).join(' · ') }),
+        names.length > 0 && h('p', { textContent: `Votes: ${names.join(', ')}` }),
+        h('div', { className: 'row' }, vote,
+          button('Play this', async () => {
+            if (!confirm(`Make "${item.title}" the current game?${current ? ` "${current.title}" moves to the log.` : ''} Votes are reset.`)) return;
+            await api('POST', '/games', { title: item.title, platform: item.platform, igdb_id: item.igdb_id ?? undefined, current: true });
+            location.hash = '';
+            await refresh();
+          }, 'small'),
+          button('Remove', async () => {
+            if (!confirm(`Remove "${item.title}" from the shortlist?`)) return;
+            await api('DELETE', `/shortlist/${item.id}`);
+            await refresh();
+          }, 'small'))));
+    })),
+    form({}, async (v) => {
+      await api('POST', '/shortlist', withPick('short', v));
+      forget('short');
+    }, titleFields('short'), submitButton('Add to shortlist'), matchList('short')));
+}
+
 function suggestion(g, note) {
   return h('li', {}, cover(g) || h('span', { className: 'cover' }), h('div', {},
     g.url ? h('a', { href: g.url, textContent: g.name, target: '_blank', rel: 'noopener' }) : h('span', { textContent: g.name }),
     h('p', { className: 'meta', textContent: [g.year, g.platforms.join(', ')].filter(Boolean).join(' · ') }),
     note && h('p', { textContent: note }),
-    button("Don't recommend", async () => {
+    h('div', { className: 'row' }, shortlistIcon(g), button("Don't recommend", async () => {
       await api('POST', '/hidden', { igdb_id: g.id });
       await refresh();
-    }, 'small')));
+    }, 'small'))));
 }
 
 function hiddenSection() {
@@ -445,11 +508,12 @@ function render() {
   const current = board.games.find((g) => g.is_current);
   const scoreboard = location.hash === '#scoreboard';
   const discovering = location.hash === '#discover';
+  const shortlisting = location.hash === '#shortlist';
   const link = (href, textContent, here) => h('a', { href, textContent, ariaCurrent: here ? 'page' : null });
-  nav.replaceChildren(link('#', 'Board', !scoreboard && !discovering), ' ', link('#scoreboard', 'Scoreboard', scoreboard), ' ',
+  nav.replaceChildren(link('#', 'Board', !scoreboard && !discovering && !shortlisting), ' ', link('#shortlist', 'Shortlist', shortlisting), ' ', link('#scoreboard', 'Scoreboard', scoreboard), ' ',
     link('#discover', 'Discover', discovering), ' ', h('span', { className: 'meta', textContent: `Player: ${board.me.username} ` }),
     bell() ?? '', ' ', button('Log out', async () => { await disablePush(); await api('POST', '/logout'); location.reload(); }, 'small'));
-  main.replaceChildren(...(discovering ? discoverSections() : scoreboard ? [scoreboardSection()]
+  main.replaceChildren(...(shortlisting ? [shortlistSection()] : discovering ? discoverSections() : scoreboard ? [scoreboardSection()]
     : [currentSection(current), logSection(board.games.filter((g) => !g.is_current)), membersSection()]),
     h('footer', { className: 'meta' }, 'Cover art from ', h('a', { href: 'https://www.igdb.com', textContent: 'IGDB', target: '_blank', rel: 'noopener' })));
   if (focused) main.querySelector(`[data-key="${focused}"]`)?.focus();
@@ -471,10 +535,10 @@ async function start() {
   await refresh();
   if (!board) return;
   events = new EventSource('/api/events');
-  events.onmessage = () => act(refresh);
+  events.onmessage = () => quietly(refresh);
   // Catches up on anything missed while disconnected.
-  events.onopen = () => act(refresh);
-  await act(loadSubscription);
+  events.onopen = () => quietly(refresh);
+  await quietly(loadSubscription);
 }
 
 function authCard(title, url, extra, { askName = true, newPassword = false } = {}) {

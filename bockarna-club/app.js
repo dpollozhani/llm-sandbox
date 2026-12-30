@@ -43,6 +43,8 @@ function password(value) {
   return value;
 }
 
+const SHORTLIST_SIZE = 5;
+
 export function createApp(db, { setupCode, gameSource, push } = {}) {
   const app = express();
   const listeners = new Map(); // response -> member id
@@ -212,14 +214,16 @@ export function createApp(db, { setupCode, gameSource, push } = {}) {
   });
 
   api.get('/board', async (req, res) => {
-    const [games, ratings, notes, members, hidden] = await Promise.all([
+    const [games, ratings, notes, members, hidden, shortlist, votes] = await Promise.all([
       db.query('SELECT * FROM games ORDER BY ended_on DESC NULLS LAST, id DESC'),
       db.query('SELECT game_id, member_id, score, hours::float FROM ratings'),
       db.query('SELECT id, game_id, member_id, body, created_at FROM notes ORDER BY id DESC'),
       db.query('SELECT id, username, is_admin, active FROM members ORDER BY username'),
       db.query('SELECT igdb_id, name FROM hidden_games ORDER BY name'),
+      db.query('SELECT * FROM shortlist ORDER BY id'),
+      db.query('SELECT member_id, shortlist_id FROM votes'),
     ]);
-    res.json({ pushKey: push?.publicKey, me: req.member, games: games.rows, ratings: ratings.rows, notes: notes.rows, members: members.rows, hidden: hidden.rows });
+    res.json({ pushKey: push?.publicKey, me: req.member, games: games.rows, ratings: ratings.rows, notes: notes.rows, members: members.rows, hidden: hidden.rows, shortlist: shortlist.rows, votes: votes.rows });
   });
 
   const askSource = async (ask) => {
@@ -247,6 +251,53 @@ export function createApp(db, { setupCode, gameSource, push } = {}) {
     const hidden = (await db.query('SELECT igdb_id FROM hidden_games')).rows.map((r) => r.igdb_id);
     const found = await askSource(() => discover(gameSource, rows, platforms, hidden));
     res.json({ enabled: true, platforms: PLATFORMS, matched: rows.length, ...found });
+  });
+
+  api.post('/shortlist', async (req, res) => {
+    const platform = text(req.body.platform, 'Platform', 40, false);
+    const game = await chosenGame(req.body);
+    await transaction(db, async (tx) => {
+      await tx.query('LOCK TABLE shortlist IN EXCLUSIVE MODE');
+      const same = [game.igdb_id, game.title];
+      if ((await tx.query('SELECT 1 FROM shortlist WHERE igdb_id = $1 OR lower(title) = lower($2)', same)).rowCount) {
+        fail(409, `${game.title} is already on the shortlist.`);
+      }
+      if ((await tx.query('SELECT 1 FROM games WHERE is_current AND (igdb_id = $1 OR lower(title) = lower($2))', same)).rowCount) {
+        fail(409, `${game.title} is the current game.`);
+      }
+      if ((await tx.query('SELECT 1 FROM shortlist')).rowCount >= SHORTLIST_SIZE) {
+        fail(409, `The shortlist is full (${SHORTLIST_SIZE} games). Remove one before adding ${game.title}.`);
+      }
+      await tx.query(
+        'INSERT INTO shortlist (title, platform, igdb_id, cover_url, added_by) VALUES ($1, $2, $3, $4, $5)',
+        [game.title, platform, game.igdb_id, game.cover_url, req.member.id],
+      );
+    });
+    changed();
+    res.json({ ok: true });
+  });
+
+  api.delete('/shortlist/:id', async (req, res) => {
+    await db.query('DELETE FROM shortlist WHERE id = $1', [id(req.params.id)]);
+    changed();
+    res.json({ ok: true });
+  });
+
+  api.put('/shortlist/:id/vote', async (req, res) => {
+    const { rowCount } = await db.query(
+      `INSERT INTO votes SELECT $1, id FROM shortlist WHERE id = $2
+       ON CONFLICT (member_id) DO UPDATE SET shortlist_id = excluded.shortlist_id`,
+      [req.member.id, id(req.params.id)],
+    );
+    if (!rowCount) fail(404, 'That game is no longer on the shortlist.');
+    changed();
+    res.json({ ok: true });
+  });
+
+  api.delete('/vote', async (req, res) => {
+    await db.query('DELETE FROM votes WHERE member_id = $1', [req.member.id]);
+    changed();
+    res.json({ ok: true });
   });
 
   api.post('/hidden', async (req, res) => {
@@ -322,6 +373,13 @@ export function createApp(db, { setupCode, gameSource, push } = {}) {
          VALUES ($1, $2, $3, COALESCE($4::date, CASE WHEN $3 THEN CURRENT_DATE END), $5, $6, $7)`,
         [game.title, platform, current, started, ended, game.cover_url, game.igdb_id],
       );
+      // A shortlisted game that gets played leaves the list, and the next vote starts from zero.
+      if (current) {
+        const { rowCount } = await tx.query(
+          'DELETE FROM shortlist WHERE igdb_id = $1 OR lower(title) = lower($2)', [game.igdb_id, game.title],
+        );
+        if (rowCount) await tx.query('DELETE FROM votes');
+      }
       return old;
     });
     changed();
@@ -423,6 +481,7 @@ export function createApp(db, { setupCode, gameSource, push } = {}) {
       await db.query('DELETE FROM sessions WHERE member_id = $1', [memberId]);
       await db.query('DELETE FROM invites WHERE member_id = $1', [memberId]);
       await forgetDevices(memberId);
+      await db.query('DELETE FROM votes WHERE member_id = $1', [memberId]);
       disconnect(memberId);
     }
     changed();

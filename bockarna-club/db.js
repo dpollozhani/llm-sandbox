@@ -41,6 +41,19 @@ CREATE TABLE IF NOT EXISTS games (
 ALTER TABLE games ADD COLUMN IF NOT EXISTS cover_url TEXT;
 ALTER TABLE games ADD COLUMN IF NOT EXISTS igdb_id INT;
 CREATE UNIQUE INDEX IF NOT EXISTS one_current_game ON games (is_current) WHERE is_current;
+-- Candidates for the next game, with one vote per member.
+CREATE TABLE IF NOT EXISTS shortlist (
+  id SERIAL PRIMARY KEY,
+  title TEXT NOT NULL,
+  platform TEXT NOT NULL DEFAULT '',
+  igdb_id INT,
+  cover_url TEXT,
+  added_by INT NOT NULL REFERENCES members(id)
+);
+CREATE TABLE IF NOT EXISTS votes (
+  member_id INT PRIMARY KEY REFERENCES members(id),
+  shortlist_id INT NOT NULL REFERENCES shortlist(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS ratings (
   game_id INT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
   member_id INT NOT NULL REFERENCES members(id),
