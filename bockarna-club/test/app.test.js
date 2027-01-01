@@ -100,7 +100,7 @@ test('invite-only club flow', { skip: !url && 'set TEST_DATABASE_URL' }, async (
 
   assert.equal((await friend('POST', '/api/hidden', { title: 'x' })).status, 400);
   assert.equal((await friend('POST', '/api/hidden', { igdb_id: 7 })).status, 200);
-  assert.deepEqual((await admin('GET', '/api/board')).body.hidden, [{ igdb_id: 7, name: 'DOOM' }]);
+  assert.deepEqual((await admin('GET', '/api/board')).body.hidden, [{ igdb_id: 7, name: 'DOOM', igdb_url: doom.url }]);
   await admin('DELETE', '/api/hidden/7');
   assert.deepEqual((await admin('GET', '/api/board')).body.hidden, []);
 
