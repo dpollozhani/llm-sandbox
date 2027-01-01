@@ -100,15 +100,15 @@ test('invite-only club flow', { skip: !url && 'set TEST_DATABASE_URL' }, async (
 
   assert.equal((await friend('POST', '/api/hidden', { title: 'x' })).status, 400);
   assert.equal((await friend('POST', '/api/hidden', { igdb_id: 7 })).status, 200);
-  assert.deepEqual((await admin('GET', '/api/board')).body.hidden, [{ igdb_id: 7, name: 'DOOM', igdb_url: doom.url }]);
+  assert.deepEqual((await admin('GET', '/api/board')).body.hidden, [{ igdb_id: 7, name: 'DOOM', igdb_url: 'https://www.igdb.com/games/doom' }]);
   await admin('DELETE', '/api/hidden/7');
   assert.deepEqual((await admin('GET', '/api/board')).body.hidden, []);
 
   // Older entries get their link filled in.
-  assert.equal(board.games.find((g) => g.id === quake.id).igdb_url, doom.url);
+  assert.equal(board.games.find((g) => g.id === quake.id).igdb_url, 'https://www.igdb.com/games/doom');
   await db.query('UPDATE games SET igdb_url = NULL');
   await app.locals.backfillLinks();
-  assert.equal((await friend('GET', '/api/board')).body.games.find((g) => g.id === quake.id).igdb_url, doom.url);
+  assert.equal((await friend('GET', '/api/board')).body.games.find((g) => g.id === quake.id).igdb_url, 'https://www.igdb.com/games/doom');
 
   // Shortlist: five games at most, one vote each, and playing one resets the vote.
   const add = (who, title) => who('POST', '/api/shortlist', { title });
