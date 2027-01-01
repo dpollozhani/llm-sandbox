@@ -7,7 +7,7 @@ import { createPush, isPushEndpoint } from '../push.js';
 
 // Needs an empty, disposable database: the tables are dropped first.
 const url = process.env.TEST_DATABASE_URL;
-let db, server, base;
+let db, app, server, base;
 const sent = [];
 
 before(async () => {
@@ -16,10 +16,12 @@ before(async () => {
   await clean.query('DROP TABLE IF EXISTS votes, shortlist, hidden_games, subscriptions, vapid, notes, ratings, games, sessions, invites, members');
   await clean.end();
   db = await openDb(url);
-  const doom = { id: 7, name: 'DOOM', year: 1993, platforms: ['PC'], cover_url: 'https://images.igdb.com/d.jpg' };
-  const gameSource = { search: async () => [doom], get: async (i) => (i === doom.id ? doom : null) };
+  const doom = { url: 'https://www.igdb.com/games/doom', id: 7, name: 'DOOM', year: 1993, platforms: ['PC'], cover_url: 'https://images.igdb.com/d.jpg' };
+  const gameSource = { search: async () => [doom], get: async (i) => (i === doom.id ? doom : null),
+    links: async () => [doom] };
   const push = { publicKey: 'key', send: async (to, message) => { sent.push([to.endpoint, message.body]); } };
-  server = createApp(db, { setupCode: 'secret-code', gameSource, push }).listen(0);
+  app = createApp(db, { setupCode: 'secret-code', gameSource, push });
+  server = app.listen(0);
   base = `http://localhost:${server.address().port}`;
 });
 
@@ -101,6 +103,12 @@ test('invite-only club flow', { skip: !url && 'set TEST_DATABASE_URL' }, async (
   assert.deepEqual((await admin('GET', '/api/board')).body.hidden, [{ igdb_id: 7, name: 'DOOM' }]);
   await admin('DELETE', '/api/hidden/7');
   assert.deepEqual((await admin('GET', '/api/board')).body.hidden, []);
+
+  // Older entries get their link filled in.
+  assert.equal(board.games.find((g) => g.id === quake.id).igdb_url, doom.url);
+  await db.query('UPDATE games SET igdb_url = NULL');
+  await app.locals.backfillLinks();
+  assert.equal((await friend('GET', '/api/board')).body.games.find((g) => g.id === quake.id).igdb_url, doom.url);
 
   // Shortlist: five games at most, one vote each, and playing one resets the vote.
   const add = (who, title) => who('POST', '/api/shortlist', { title });

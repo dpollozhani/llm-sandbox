@@ -111,6 +111,10 @@ function gameDetails(game) {
 }
 
 const cover = (g) => g.cover_url && h('img', { className: 'cover', src: g.cover_url, alt: '', loading: 'lazy' });
+// A game's name, linking to its IGDB page when it has been matched.
+const gameName = (title, url, className = '') => (url
+  ? h('a', { className, href: url, textContent: title, target: '_blank', rel: 'noopener' })
+  : h('span', { className, textContent: title }));
 const dates = (g) => [g.started_on, g.ended_on].filter(Boolean).join(' → ');
 // The list of search matches under a title field.
 function matchList(p) {
@@ -192,7 +196,7 @@ function currentSection(game) {
     h('h2', { textContent: '▶ Now playing' }),
     game ? [
       cover(game),
-      h('h3', { textContent: game.title }),
+      h('h3', {}, gameName(game.title, game.igdb_url)),
       h('p', { className: 'meta', textContent: [game.platform, `since ${game.started_on}`].filter(Boolean).join(' · ') }),
       gameDetails(game),
       h('div', { className: 'row' }, button('Finish game', async () => {
@@ -214,7 +218,7 @@ function logSection(games) {
     h('h2', { textContent: `Game log (${games.length})` }),
     games.map((g) => {
       const el = h('details', { className: 'card', open: open.has(g.id) },
-        h('summary', {}, h('b', { textContent: `★ ${average(g.id)}` }), cover(g), g.title,
+        h('summary', {}, h('b', { textContent: `★ ${average(g.id)}` }), cover(g), gameName(g.title, g.igdb_url),
           h('span', { className: 'meta', textContent: ` ${[g.platform, dates(g)].filter(Boolean).join(' · ')}` })),
         gameDetails(g), changeGame(g), deleteGame(g));
       el.addEventListener('toggle', () => (el.open ? open.add(g.id) : open.delete(g.id)));
@@ -258,7 +262,7 @@ function scoreboardSection() {
       if (tip) {
         tip.addEventListener('toggle', () => (tip.open ? open.add(key) : open.delete(key)));
       }
-      return h('li', {}, cover(game) || h('span', { className: 'cover' }), h('span', { className: 'title', textContent: game.title }),
+      return h('li', {}, cover(game) || h('span', { className: 'cover' }), gameName(game.title, game.igdb_url, 'title'),
         tip || h('span', { className: 'meta', textContent: 'unrated' }));
     })));
 }
@@ -326,7 +330,7 @@ function shortlistSection() {
       vote.ariaPressed = String(mine === item.id);
       vote.ariaLabel = `Vote for ${item.title}, ${names.length} votes`;
       return h('li', {}, cover(item) || h('span', { className: 'cover' }), h('div', {},
-        h('span', { textContent: item.title }),
+        gameName(item.title, item.igdb_url),
         h('p', { className: 'meta', textContent: [item.platform, `added by ${name(item.added_by)}`].filter(Boolean).join(' · ') }),
         names.length > 0 && h('p', { textContent: `Votes: ${names.join(', ')}` }),
         h('div', { className: 'row' }, vote,
@@ -350,7 +354,7 @@ function shortlistSection() {
 
 function suggestion(g, note) {
   return h('li', {}, cover(g) || h('span', { className: 'cover' }), h('div', {},
-    g.url ? h('a', { href: g.url, textContent: g.name, target: '_blank', rel: 'noopener' }) : h('span', { textContent: g.name }),
+    gameName(g.name, g.url),
     h('p', { className: 'meta', textContent: [g.year, g.platforms.join(', ')].filter(Boolean).join(' · ') }),
     note && h('p', { textContent: note }),
     h('div', { className: 'row' }, shortlistIcon(g), button("Don't recommend", async () => {
@@ -363,7 +367,7 @@ function hiddenSection() {
   if (!board.hidden.length) return null;
   const el = h('details', { className: 'card', open: open.has('hidden') },
     h('summary', { textContent: `Hidden games (${board.hidden.length})` }),
-    h('ul', {}, board.hidden.map((g) => h('li', { className: 'row' }, g.name,
+    h('ul', {}, board.hidden.map((g) => h('li', { className: 'row' }, gameName(g.name, g.igdb_url),
       button('Undo', async () => {
         await api('DELETE', `/hidden/${g.igdb_id}`);
         await refresh();

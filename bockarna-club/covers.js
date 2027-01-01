@@ -1,5 +1,5 @@
 // Game search and cover art from IGDB (https://api-docs.igdb.com), which authenticates with Twitch app credentials.
-const FIELDS = 'fields name, first_release_date, platforms.abbreviation, cover.image_id;';
+const FIELDS = 'fields name, url, first_release_date, platforms.abbreviation, cover.image_id;';
 const DETAILS = 'fields name, url, first_release_date, total_rating, genres.name, platforms.abbreviation, cover.image_id;';
 const list = (ids) => `(${ids.map(Number).join(',')})`;
 
@@ -87,6 +87,7 @@ export function createGameSource({ clientId, clientSecret, fetch = globalThis.fe
       async (body) => (await call('popularity_primitives', body)).map((p) => p.game_id)),
     // Unreleased games that most people are waiting for. `after` and `before` are Unix times.
     upcoming: (after, platforms, before) => cached(`${DETAILS} where first_release_date > ${Number(after)}${before ? ` & first_release_date <= ${Number(before)}` : ''} & hypes > 0 & parent_game = null & version_parent = null${on(platforms)}; sort hypes desc; limit 50;`),
+    links: (ids) => query(`fields url; where id = ${list(ids.slice(0, 500))}; limit 500;`),
     get: async (id) => (await query(`where id = ${Number(id)}; ${FIELDS}`))[0] ?? null,
   };
 }

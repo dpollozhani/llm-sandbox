@@ -78,6 +78,19 @@ export function createApp(db, { setupCode, gameSource, push } = {}) {
   };
   const forgetDevices = (memberId) => db.query('DELETE FROM subscriptions WHERE member_id = $1', [memberId]);
 
+  // Fills in the IGDB page of games that were saved before links were kept.
+  app.locals.backfillLinks = async () => {
+    if (!gameSource) return;
+    for (const table of ['games', 'shortlist', 'hidden_games']) {
+      const { rows } = await db.query(`SELECT DISTINCT igdb_id FROM ${table} WHERE igdb_id IS NOT NULL AND igdb_url IS NULL`);
+      if (!rows.length) continue;
+      for (const game of await gameSource.links(rows.map((r) => r.igdb_id))) {
+        await db.query(`UPDATE ${table} SET igdb_url = $2 WHERE igdb_id = $1`, [game.id, game.url]);
+      }
+    }
+    changed();
+  };
+
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use((req, res, next) => {
@@ -219,7 +232,7 @@ export function createApp(db, { setupCode, gameSource, push } = {}) {
       db.query('SELECT game_id, member_id, score, hours::float FROM ratings'),
       db.query('SELECT id, game_id, member_id, body, created_at FROM notes ORDER BY id DESC'),
       db.query('SELECT id, username, is_admin, active FROM members ORDER BY username'),
-      db.query('SELECT igdb_id, name FROM hidden_games ORDER BY name'),
+      db.query('SELECT igdb_id, name, igdb_url FROM hidden_games ORDER BY name'),
       db.query('SELECT * FROM shortlist ORDER BY id'),
       db.query('SELECT member_id, shortlist_id FROM votes'),
     ]);
@@ -270,8 +283,8 @@ export function createApp(db, { setupCode, gameSource, push } = {}) {
         fail(409, `The shortlist is full (${SHORTLIST_SIZE} games). Remove one before adding ${game.title}.`);
       }
       await tx.query(
-        'INSERT INTO shortlist (title, platform, igdb_id, cover_url, added_by) VALUES ($1, $2, $3, $4, $5)',
-        [game.title, platform, game.igdb_id, game.cover_url, req.member.id],
+        'INSERT INTO shortlist (title, platform, igdb_id, cover_url, added_by, igdb_url) VALUES ($1, $2, $3, $4, $5, $6)',
+        [game.title, platform, game.igdb_id, game.cover_url, req.member.id, game.igdb_url],
       );
     });
     changed();
@@ -312,7 +325,8 @@ export function createApp(db, { setupCode, gameSource, push } = {}) {
   api.post('/hidden', async (req, res) => {
     if (!req.body.igdb_id) fail(400, 'Unknown game.');
     const game = await chosenGame(req.body);
-    await db.query('INSERT INTO hidden_games VALUES ($1, $2) ON CONFLICT DO NOTHING', [game.igdb_id, game.title]);
+    await db.query('INSERT INTO hidden_games (igdb_id, name, igdb_url) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+      [game.igdb_id, game.title, game.igdb_url]);
     changed();
     res.json({ ok: true });
   });
@@ -325,11 +339,11 @@ export function createApp(db, { setupCode, gameSource, push } = {}) {
 
   // A picked match is looked up again by id, so a client cannot supply its own title or image URL.
   const chosenGame = async (body) => {
-    if (!body.igdb_id) return { title: text(body.title, 'Title', 100), cover_url: null, igdb_id: null };
+    if (!body.igdb_id) return { title: text(body.title, 'Title', 100), cover_url: null, igdb_id: null, igdb_url: null };
     if (!gameSource || !Number.isInteger(body.igdb_id) || body.igdb_id < 1) fail(400, 'Unknown game.');
     const match = await askSource(() => gameSource.get(body.igdb_id));
     if (!match) fail(400, 'Unknown game.');
-    return { title: match.name.slice(0, 100), cover_url: match.cover_url, igdb_id: match.id };
+    return { title: match.name.slice(0, 100), cover_url: match.cover_url, igdb_id: match.id, igdb_url: match.url };
   };
 
   // Corrects which game an entry is, keeping its ratings and notes.
@@ -337,8 +351,8 @@ export function createApp(db, { setupCode, gameSource, push } = {}) {
     const gameId = id(req.params.id);
     const game = await chosenGame(req.body);
     const { rowCount } = await db.query(
-      'UPDATE games SET title = $2, cover_url = $3, igdb_id = $4 WHERE id = $1',
-      [gameId, game.title, game.cover_url, game.igdb_id],
+      'UPDATE games SET title = $2, cover_url = $3, igdb_id = $4, igdb_url = $5 WHERE id = $1',
+      [gameId, game.title, game.cover_url, game.igdb_id, game.igdb_url],
     );
     if (!rowCount) fail(404, 'No such game.');
     changed();
@@ -378,9 +392,9 @@ export function createApp(db, { setupCode, gameSource, push } = {}) {
         fail(409, 'Finish the current game first.');
       }
       await tx.query(
-        `INSERT INTO games (title, platform, is_current, started_on, ended_on, cover_url, igdb_id)
-         VALUES ($1, $2, $3, COALESCE($4::date, CASE WHEN $3 THEN CURRENT_DATE END), $5, $6, $7)`,
-        [game.title, platform, current, started, ended, game.cover_url, game.igdb_id],
+        `INSERT INTO games (title, platform, is_current, started_on, ended_on, cover_url, igdb_id, igdb_url)
+         VALUES ($1, $2, $3, COALESCE($4::date, CASE WHEN $3 THEN CURRENT_DATE END), $5, $6, $7, $8)`,
+        [game.title, platform, current, started, ended, game.cover_url, game.igdb_id, game.igdb_url],
       );
       // A shortlisted game that gets played leaves the list, and the next vote starts from zero.
       if (current) {

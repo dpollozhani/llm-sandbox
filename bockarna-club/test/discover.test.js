@@ -139,5 +139,7 @@ test('the real game source serves every list', async () => {
   });
   const source = createGameSource({ clientId: 'a', clientSecret: 'b', fetch });
   const lists = await discover(source, [{ igdb_id: 1, title: 'A', avg: 5 }], [], [], () => 0, Date.UTC(2026, 11, 1));
+  assert.equal((await source.links([5])).length, 1);
+  assert.equal((await source.get(5)).id, 5);
   for (const name of ['trending', 'upcoming', 'soon']) assert.equal(lists[name]?.length, 1, name);
 });

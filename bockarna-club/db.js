@@ -78,6 +78,9 @@ DO $$ BEGIN
     ALTER TABLE ratings ADD CONSTRAINT ratings_score_check CHECK (score BETWEEN 1 AND 5);
   END IF;
 END $$;
+ALTER TABLE games ADD COLUMN IF NOT EXISTS igdb_url TEXT;
+ALTER TABLE shortlist ADD COLUMN IF NOT EXISTS igdb_url TEXT;
+ALTER TABLE hidden_games ADD COLUMN IF NOT EXISTS igdb_url TEXT;
 `;
 
 export async function openDb(connectionString) {

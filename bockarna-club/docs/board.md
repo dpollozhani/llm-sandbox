@@ -29,6 +29,8 @@ While you type a title, matches from [IGDB](https://www.igdb.com) appear with co
 platforms. Picking one saves its official title and cover. A title you do not pick is saved as typed,
 without a cover, and is ignored by [Discover](discover.md).
 
+A matched game's name links to its IGDB page, on every page. Titles you did not pick have no link.
+
 **Change game** corrects an entry and keeps its scores, hours and notes.
 
 The platform field is free text and only shown on the board. It does not affect Discover.

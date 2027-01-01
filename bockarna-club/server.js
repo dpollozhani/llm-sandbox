@@ -12,3 +12,4 @@ const gameSource = createGameSource({ clientId: TWITCH_CLIENT_ID, clientSecret: 
 const push = await createPush(db, process.env.RENDER_EXTERNAL_URL || 'mailto:admin@example.com');
 const app = createApp(db, { setupCode: SETUP_CODE, gameSource, push });
 app.listen(PORT, () => console.log(`Listening on ${PORT}`));
+app.locals.backfillLinks().catch((err) => console.error('link backfill failed:', err.message));
