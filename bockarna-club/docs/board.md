@@ -25,6 +25,8 @@ optional final remark (up to 500 characters). Choosing **Still playing** removes
 
 Others are [notified](app.md#notifications) of a new status and of a new or edited remark.
 
+Tap **Final remarks** to collapse the remarks and your status; each device remembers this per game.
+
 This is personal: it does not move the game. **Finish game** still does that for the whole club.
 
 ## Game log
