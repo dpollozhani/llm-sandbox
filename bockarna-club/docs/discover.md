@@ -16,7 +16,7 @@ for Picks and the familiar genres, games matched to IGDB.
 
 1. Up to 3 games are drawn at random from the club's games averaging 3.0 or higher. Unrated games
    do not take part.
-2. Each gives `average - 2.5` points (1 to 2.5) to every game IGDB lists as similar to it. Points
+2. Each gives `average - 2.5` points (0.5 to 2.5) to every game IGDB lists as similar to it. Points
    for the same game add up.
 3. Games passing the rules above are ranked by points, then IGDB rating.
 4. If there are fewer than 8, the search continues with games similar to the previous level's, at

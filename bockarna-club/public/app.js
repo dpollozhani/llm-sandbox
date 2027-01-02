@@ -440,7 +440,7 @@ function discoverSections() {
     filter,
     games('Picks', 'Similar to up to three games the club liked, drawn at random.', visible(data.picks),
       (g) => `Because of ${g.because.join(', ')}`,
-      data.seeds.length ? 'Nothing found for these platforms.' : 'Needs a matched game with an average of 3.5 or higher.'),
+      data.seeds.length ? 'Nothing found for these platforms.' : 'Needs a matched game with an average of 3.0 or higher.'),
     games('Wildcards', 'Acclaimed games outside your usual genres, drawn at random.', visible(data.wildcards, 4),
       (g) => `${g.genres.map((x) => x.name).join(', ')} · ${Math.round(g.rating)}/100`, 'Nothing found for these platforms.'),
     games('Trending', 'Popular on IGDB and Steam right now, newer games first in line.', visible(data.trending ?? []),

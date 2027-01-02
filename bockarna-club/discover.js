@@ -43,7 +43,7 @@ export async function discover(source, club, platforms, hidden = [], random = Ma
     level.set(id, entry);
   };
   for (const seed of seeds) {
-    const weight = seed.avg - 2.5; // 3.5 gives 1, 5 gives 2.5
+    const weight = seed.avg - 2.5; // 3 gives 0.5, 5 gives 2.5
     for (const id of known.find((g) => g.id === seed.igdb_id)?.similar ?? []) {
       if (!played.has(id)) give(id, weight, [seed.title]);
     }
