@@ -109,17 +109,18 @@ function gameDetails(game) {
       h('p', { textContent: r.remark })))),
     form({ className: 'verdict' }, (v) => api('PUT', `/games/${game.id}/status`, v),
       h('label', {}, 'My status ', status), remark, submitButton('Save status')),
-    h('ul', {}, board.notes.filter((n) => n.game_id === game.id).map((n) => h('li', {},
-      h('div', { className: 'row meta' }, `${name(n.member_id)} · ${new Date(n.created_at).toLocaleString()}`,
-        (n.member_id === board.me.id || board.me.is_admin) && button('Delete', async () => {
-          if (!confirm('Delete this note?')) return;
-          await api('DELETE', `/notes/${n.id}`);
-          await refresh();
-        }, 'small')),
-      h('p', { textContent: n.body })))),
-    form({}, (v) => api('POST', `/games/${game.id}/notes`, v),
-      field(`g${game.id}:body`, { rows: 2, maxLength: 2000, required: true, placeholder: 'Tips, hot takes, where you are stuck...', ariaLabel: 'New note' }, 'textarea'),
-      submitButton('Post note')),
+    remembered(`notes${game.id}`, `Notes (${board.notes.filter((n) => n.game_id === game.id).length})`,
+      h('ul', {}, board.notes.filter((n) => n.game_id === game.id).map((n) => h('li', {},
+        h('div', { className: 'row meta' }, `${name(n.member_id)} · ${new Date(n.created_at).toLocaleString()}`,
+          (n.member_id === board.me.id || board.me.is_admin) && button('Delete', async () => {
+            if (!confirm('Delete this note?')) return;
+            await api('DELETE', `/notes/${n.id}`);
+            await refresh();
+          }, 'small')),
+        h('p', { textContent: n.body })))),
+      form({}, (v) => api('POST', `/games/${game.id}/notes`, v),
+        field(`g${game.id}:body`, { rows: 2, maxLength: 2000, required: true, placeholder: 'Tips, hot takes, where you are stuck...', ariaLabel: 'New note' }, 'textarea'),
+        submitButton('Post note'))),
   ];
 }
 
@@ -391,18 +392,20 @@ function hiddenSection() {
   return el;
 }
 
-// A section that opens and closes on its title. Open unless this device closed it.
-function collapsible(title, ...children) {
+// Opens and closes on its summary. Open unless this device closed it.
+function remembered(key, summary, ...children) {
   const closed = () => new Set(JSON.parse(localStorage.getItem('collapsed') || '[]'));
-  const el = h('details', { open: !closed().has(title) }, h('summary', {}, h('h2', { textContent: title })), ...children);
+  const el = h('details', { open: !closed().has(key) }, h('summary', {}, summary), ...children);
   el.addEventListener('toggle', () => {
     const next = closed();
-    if (el.open) next.delete(title);
-    else next.add(title);
+    if (el.open) next.delete(key);
+    else next.add(key);
     localStorage.setItem('collapsed', JSON.stringify([...next]));
   });
-  return h('section', {}, el);
+  return el;
 }
+
+const collapsible = (title, ...children) => h('section', {}, remembered(title, h('h2', { textContent: title }), ...children));
 
 function discoverSections() {
   loadDiscovery();

@@ -16,7 +16,7 @@ Work the same for the current game and for games in the log (open an entry to se
 - Each member has one score (1-5) and one number of hours per game, and can change both.
 - **Club score** is the average of the scores. Members who only logged hours do not count.
 - Notes are listed newest first, up to 2000 characters each. Members delete their own; the admin
-  can delete any.
+  can delete any. Tap **Notes** to collapse them; each device remembers this per game.
 
 ## Completed or abandoned
 
