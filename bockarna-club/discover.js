@@ -7,7 +7,7 @@ export const PLATFORMS = [
   [508, 'Switch 2'], [130, 'Switch'], [39, 'iOS'], [34, 'Android'],
 ];
 
-const LIKED = 3.5;          // lowest average score that counts as liked
+const LIKED = 3.0;          // lowest average score that counts as liked
 const SEEDS = 3;            // liked games that Picks are based on, drawn at random
 const FREQUENT = 0.2;       // a genre on this share of club games is familiar
 const PICKS = 8;

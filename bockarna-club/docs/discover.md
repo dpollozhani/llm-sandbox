@@ -14,7 +14,7 @@ for Picks and the familiar genres, games matched to IGDB.
 
 ## Picks
 
-1. Up to 3 games are drawn at random from the club's games averaging 3.5 or higher. Unrated games
+1. Up to 3 games are drawn at random from the club's games averaging 3.0 or higher. Unrated games
    do not take part.
 2. Each gives `average - 2.5` points (1 to 2.5) to every game IGDB lists as similar to it. Points
    for the same game add up.
