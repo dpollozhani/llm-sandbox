@@ -461,18 +461,21 @@ export function createApp(db, { setupCode, gameSource, push } = {}) {
     // A remark belongs to a status, so clearing the status removes it.
     const remark = status ? text(req.body.remark, 'Final remark', 500, false) || null : null;
     const game = await requireGame(gameId);
-    const before = (await db.query('SELECT status FROM ratings WHERE game_id = $1 AND member_id = $2',
-      [gameId, req.member.id])).rows[0]?.status;
+    const before = (await db.query('SELECT status, remark FROM ratings WHERE game_id = $1 AND member_id = $2',
+      [gameId, req.member.id])).rows[0];
     await db.query(
       `INSERT INTO ratings (game_id, member_id, status, remark) VALUES ($1, $2, $3, $4)
        ON CONFLICT (game_id, member_id) DO UPDATE SET status = $3, remark = $4`,
       [gameId, req.member.id, status, remark],
     );
     changed();
-    // Only a new status is news, not an edited remark or a withdrawn status.
-    if (status && status !== before) {
-      const preview = remark && (remark.length > 120 ? `${remark.slice(0, 119)}…` : remark);
-      notify(req.member, `${req.member.username} ${status} ${game.title}${preview ? `: ${preview}` : ''}`);
+    // A new status or a new or edited remark is news. Saving the same again, or withdrawing, is not.
+    const preview = remark && (remark.length > 120 ? `${remark.slice(0, 119)}…` : remark);
+    const { username } = req.member;
+    if (status && status !== before?.status) {
+      notify(req.member, `${username} ${status} ${game.title}${preview ? `: ${preview}` : ''}`);
+    } else if (remark && remark !== before?.remark) {
+      notify(req.member, `${username}'s final remark on ${game.title}: ${preview}`);
     }
     res.json({ ok: true });
   });
