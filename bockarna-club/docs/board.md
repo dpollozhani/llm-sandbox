@@ -23,6 +23,8 @@ Work the same for the current game and for games in the log (open an entry to se
 Each member can mark any game, current or in the log, as **Completed** or **Abandoned**, with an
 optional final remark (up to 500 characters). Choosing **Still playing** removes both.
 
+Others are [notified](app.md#notifications) of a new status, with the start of the remark.
+
 This is personal: it does not move the game. **Finish game** still does that for the whole club.
 
 ## Game log

@@ -107,6 +107,7 @@ test('invite-only club flow', { skip: !url && 'set TEST_DATABASE_URL' }, async (
   // A member's own status keeps their score, and does not finish the game for the club.
   assert.equal((await friend('PUT', `/api/games/${quake.id}/status`, { status: 'done' })).status, 400);
   await friend('PUT', `/api/games/${quake.id}/status`, { status: 'abandoned', remark: ' too hard ' });
+  await friend('PUT', `/api/games/${quake.id}/status`, { status: 'abandoned', remark: 'too hard' }); // no news
   await friend('PUT', `/api/games/${quake.id}/rating`, { score: 4, hours: 3 });
   const mine = async () => {
     const b = (await friend('GET', '/api/board')).body;
@@ -117,6 +118,9 @@ test('invite-only club flow', { skip: !url && 'set TEST_DATABASE_URL' }, async (
   await friend('PUT', `/api/games/${quake.id}/status`, { status: '', remark: 'ignored' });
   [verdict] = await mine();
   assert.deepEqual([verdict.status, verdict.remark, verdict.score], [null, null, 4]);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.deepEqual(sent.map(([, body]) => body).filter((body) => body.includes('abandoned')),
+    [`pal abandoned ${stillCurrent.title}: too hard`]);
 
   // Older entries get their link filled in.
   assert.equal(board.games.find((g) => g.id === quake.id).igdb_url, 'https://www.igdb.com/games/doom');

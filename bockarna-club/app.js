@@ -460,13 +460,20 @@ export function createApp(db, { setupCode, gameSource, push } = {}) {
     if (status !== null && !['completed', 'abandoned'].includes(status)) fail(400, 'Status: completed or abandoned.');
     // A remark belongs to a status, so clearing the status removes it.
     const remark = status ? text(req.body.remark, 'Final remark', 500, false) || null : null;
-    await requireGame(gameId);
+    const game = await requireGame(gameId);
+    const before = (await db.query('SELECT status FROM ratings WHERE game_id = $1 AND member_id = $2',
+      [gameId, req.member.id])).rows[0]?.status;
     await db.query(
       `INSERT INTO ratings (game_id, member_id, status, remark) VALUES ($1, $2, $3, $4)
        ON CONFLICT (game_id, member_id) DO UPDATE SET status = $3, remark = $4`,
       [gameId, req.member.id, status, remark],
     );
     changed();
+    // Only a new status is news, not an edited remark or a withdrawn status.
+    if (status && status !== before) {
+      const preview = remark && (remark.length > 120 ? `${remark.slice(0, 119)}…` : remark);
+      notify(req.member, `${req.member.username} ${status} ${game.title}${preview ? `: ${preview}` : ''}`);
+    }
     res.json({ ok: true });
   });
 
