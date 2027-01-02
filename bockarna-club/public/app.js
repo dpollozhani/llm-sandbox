@@ -91,11 +91,24 @@ function gameDetails(game) {
   if (!drafts.has(`g${game.id}:score`)) score.value = mine?.score ?? '';
   if (!drafts.has(`g${game.id}:hours`)) hours.value = mine?.hours ?? '';
 
+  const status = field(`g${game.id}:status`, {}, 'select',
+    [['', 'Still playing'], ['completed', 'Completed'], ['abandoned', 'Abandoned']]
+      .map(([value, textContent]) => h('option', { value, textContent })));
+  const remark = field(`g${game.id}:remark`, { rows: 2, maxLength: 500, placeholder: 'Final remark (optional)', ariaLabel: 'Final remark' }, 'textarea');
+  if (!drafts.has(`g${game.id}:status`)) status.value = mine?.status ?? '';
+  if (!drafts.has(`g${game.id}:remark`)) remark.value = mine?.remark ?? '';
+  const marks = { completed: '✓ completed', abandoned: '✗ abandoned' };
+
   return [
     h('p', {}, 'Club score: ', h('span', { className: 'score', textContent: `${average(game.id)}/5` })),
-    h('p', { className: 'meta' }, ratings.map((r) => `${name(r.member_id)}: ${r.score ?? '-'}/5${r.hours != null ? ` (${r.hours}h)` : ''}`).join('  |  ') || 'No ratings yet.'),
+    h('p', { className: 'meta' }, ratings.map((r) => `${name(r.member_id)}: ${r.score ?? '-'}/5${r.hours != null ? ` (${r.hours}h)` : ''}${r.status ? ` ${marks[r.status]}` : ''}`).join('  |  ') || 'No ratings yet.'),
     form({}, (v) => api('PUT', `/games/${game.id}/rating`, v),
       h('label', {}, 'My score ', score), h('label', {}, 'Hours ', hours), submitButton('Save')),
+    h('ul', {}, ratings.filter((r) => r.remark).map((r) => h('li', {},
+      h('div', { className: 'meta', textContent: `${name(r.member_id)} · ${marks[r.status]}` }),
+      h('p', { textContent: r.remark })))),
+    form({ className: 'verdict' }, (v) => api('PUT', `/games/${game.id}/status`, v),
+      h('label', {}, 'My status ', status), remark, submitButton('Save status')),
     h('ul', {}, board.notes.filter((n) => n.game_id === game.id).map((n) => h('li', {},
       h('div', { className: 'row meta' }, `${name(n.member_id)} · ${new Date(n.created_at).toLocaleString()}`,
         (n.member_id === board.me.id || board.me.is_admin) && button('Delete', async () => {

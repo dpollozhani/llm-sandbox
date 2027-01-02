@@ -18,6 +18,13 @@ Work the same for the current game and for games in the log (open an entry to se
 - Notes are listed newest first, up to 2000 characters each. Members delete their own; the admin
   can delete any.
 
+## Completed or abandoned
+
+Each member can mark any game, current or in the log, as **Completed** or **Abandoned**, with an
+optional final remark (up to 500 characters). Choosing **Still playing** removes both.
+
+This is personal: it does not move the game. **Finish game** still does that for the whole club.
+
 ## Game log
 
 Finished games, most recently finished first, with their dates and average. **Add to log** adds an

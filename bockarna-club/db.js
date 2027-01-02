@@ -81,6 +81,9 @@ END $$;
 ALTER TABLE games ADD COLUMN IF NOT EXISTS igdb_url TEXT;
 ALTER TABLE shortlist ADD COLUMN IF NOT EXISTS igdb_url TEXT;
 ALTER TABLE hidden_games ADD COLUMN IF NOT EXISTS igdb_url TEXT;
+-- A member's own end state for a game, separate from the club finishing it.
+ALTER TABLE ratings ADD COLUMN IF NOT EXISTS status TEXT CHECK (status IN ('completed', 'abandoned'));
+ALTER TABLE ratings ADD COLUMN IF NOT EXISTS remark TEXT;
 `;
 
 export async function openDb(connectionString) {

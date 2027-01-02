@@ -87,3 +87,4 @@ button.icon { font-size: .8rem; }
 button:disabled { cursor: default; opacity: .6; }
 button:disabled:hover { background: transparent; color: var(--dim); }
 h3 a { color: inherit; }
+.verdict { margin-top: 1rem; }

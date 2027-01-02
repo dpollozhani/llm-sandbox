@@ -229,7 +229,7 @@ export function createApp(db, { setupCode, gameSource, push } = {}) {
   api.get('/board', async (req, res) => {
     const [games, ratings, notes, members, hidden, shortlist, votes] = await Promise.all([
       db.query('SELECT * FROM games ORDER BY ended_on DESC NULLS LAST, id DESC'),
-      db.query('SELECT game_id, member_id, score, hours::float FROM ratings'),
+      db.query('SELECT game_id, member_id, score, hours::float, status, remark FROM ratings'),
       db.query('SELECT id, game_id, member_id, body, created_at FROM notes ORDER BY id DESC'),
       db.query('SELECT id, username, is_admin, active FROM members ORDER BY username'),
       db.query('SELECT igdb_id, name, igdb_url FROM hidden_games ORDER BY name'),
@@ -451,6 +451,22 @@ export function createApp(db, { setupCode, gameSource, push } = {}) {
     if (game.is_current && score !== null && score !== before) {
       notify(req.member, `${req.member.username} rated ${game.title} ${score}/5`);
     }
+    res.json({ ok: true });
+  });
+
+  api.put('/games/:id/status', async (req, res) => {
+    const gameId = id(req.params.id);
+    const status = req.body.status || null;
+    if (status !== null && !['completed', 'abandoned'].includes(status)) fail(400, 'Status: completed or abandoned.');
+    // A remark belongs to a status, so clearing the status removes it.
+    const remark = status ? text(req.body.remark, 'Final remark', 500, false) || null : null;
+    await requireGame(gameId);
+    await db.query(
+      `INSERT INTO ratings (game_id, member_id, status, remark) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (game_id, member_id) DO UPDATE SET status = $3, remark = $4`,
+      [gameId, req.member.id, status, remark],
+    );
+    changed();
     res.json({ ok: true });
   });
 
